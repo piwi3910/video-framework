@@ -201,6 +201,17 @@ func New(s *store.Store, q *queue.Queue, p *pipeline.Pipeline, web fs.FS) http.H
 		x.ID, x.EpisodeID, x.Number = old.ID, old.EpisodeID, old.Number
 		return t.SaveScene(x)
 	})
+	handle(a, "POST /api/episodes/{id}/plan", made, func(t *store.T, r R) (x domain.Job, err error) {
+		var in struct {
+			Idea    string  `json:"idea"`
+			Seconds float64 `json:"seconds"`
+			pipeline.When
+		}
+		if err = body(r, &in); err != nil {
+			return
+		}
+		return p.Plan(t, id(r), in.Idea, in.Seconds, in.When)
+	})
 	handle(a, "POST /api/scenes/{id}/write", made, func(t *store.T, r R) (x domain.Job, err error) {
 		var in struct {
 			Brief string `json:"brief"`

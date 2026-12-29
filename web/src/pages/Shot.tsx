@@ -5,7 +5,7 @@ import { api } from '../api/client';
 import type { ShotInput } from '../api/client';
 import { useAction, useEpisodes, useItems, useProject } from '../api/hooks';
 import { keys } from '../api/keys';
-import type { CheckOutput, DialogueLine, Finding, ID, LibraryItem, Shot, Take } from '../api/types';
+import type { CheckOutput, Cut, DialogueLine, Finding, ID, LibraryItem, Shot, Take } from '../api/types';
 import { Alert, Badge, Button, Checkbox, CodeBlock, EmptyState, IconButton, Input, Select, Textarea } from '../azrty';
 import { ErrorNote, Load, Media, Page, Section, StatusBadge, UnsavedGuard, useDraft } from '../ui/common';
 import { ago, plural } from '../ui/format';
@@ -149,7 +149,7 @@ function TakeCard({ shot, take }: { shot: Shot; take: Take }) {
 
 function SpecEditor({ projectId, shot, onDirty }: { projectId: ID; shot: Shot; onDirty: (dirty: boolean) => void }) {
   const items = useItems(projectId);
-  const draft = useDraft({ title: shot.title, ...shot.spec, dialogue: shot.spec.dialogue ?? [], duration_s: String(shot.spec.duration_s) });
+  const draft = useDraft({ title: shot.title, ...shot.spec, dialogue: shot.spec.dialogue ?? [], cuts: shot.spec.cuts ?? [], duration_s: String(shot.spec.duration_s) });
   const { value, dirty } = draft;
   useEffect(() => onDirty(dirty), [dirty, onDirty]);
   const [problem, setProblem] = useState('');
@@ -164,6 +164,16 @@ function SpecEditor({ projectId, shot, onDirty }: { projectId: ID; shot: Shot; o
   ];
   const setLine = (index: number, patch: Partial<DialogueLine>) => draft.set({ dialogue: value.dialogue.map((line, i) => (i === index ? { ...line, ...patch } : line)) });
 
+  const setCut = (index: number, patch: Partial<Cut>) => draft.set({ cuts: value.cuts.map((cut, i) => (i === index ? { ...cut, ...patch } : cut)) });
+  const cutting = value.cuts.length > 0;
+  // One camera position becomes the first of two, so nothing that was written is lost.
+  const addCut = () => draft.set({ cuts: [...(cutting ? value.cuts : [{ seconds: 3, framing: value.framing, camera: value.camera, action: value.action }]), { seconds: 3, framing: '', camera: '', action: '' }] });
+  const dropCut = (index: number) => {
+    const cuts = value.cuts.filter((_, i) => i !== index);
+    const dialogue = value.dialogue.map((line) => ({ ...line, cut: Math.max(1, (line.cut ?? 1) > index ? (line.cut ?? 1) - 1 : line.cut ?? 1) }));
+    draft.set(cuts.length > 1 ? { cuts, dialogue } : { cuts: [], dialogue: dialogue.map(({ cut: _, ...line }) => line), action: cuts[0]!.action, framing: cuts[0]!.framing, camera: cuts[0]!.camera });
+  };
+
   function submit() {
     const { title, ...spec } = value;
     const duration_s = Number(spec.duration_s);
@@ -177,13 +187,32 @@ function SpecEditor({ projectId, shot, onDirty }: { projectId: ID; shot: Shot; o
     <Section title="Shot description">
       <form className="az-card st-card st-form" onSubmit={(e) => { e.preventDefault(); submit(); }}>
         <Input label="Title" required value={value.title} onChange={(e) => draft.set({ title: e.target.value })} />
-        <Textarea label="Action" rows={3} hint="What happens, in one or two sentences" value={value.action} onChange={(e) => draft.set({ action: e.target.value })} />
+        <Textarea label={cutting ? 'Summary' : 'Action'} rows={cutting ? 2 : 3} hint={cutting ? 'The whole shot in one sentence' : 'What happens, in one or two sentences'} value={value.action} onChange={(e) => draft.set({ action: e.target.value })} />
         <div className="st-pair">
-          <Input label="Framing" placeholder="Medium close-up" value={value.framing} onChange={(e) => draft.set({ framing: e.target.value })} />
-          <Input label="Camera" placeholder="Slow push in" value={value.camera} onChange={(e) => draft.set({ camera: e.target.value })} />
+          {!cutting && <Input label="Framing" placeholder="Medium close-up" value={value.framing} onChange={(e) => draft.set({ framing: e.target.value })} />}
+          {!cutting && <Input label="Camera" placeholder="Slow push in" value={value.camera} onChange={(e) => draft.set({ camera: e.target.value })} />}
           <Input label="Sound" placeholder="Rain on glass" value={value.sound} onChange={(e) => draft.set({ sound: e.target.value })} />
-          <Input label="Duration in seconds" type="number" min={0.1} step="any" value={value.duration_s} onChange={(e) => draft.set({ duration_s: e.target.value })} />
+          {!cutting && <Input label="Duration in seconds" type="number" min={0.1} step="any" value={value.duration_s} onChange={(e) => draft.set({ duration_s: e.target.value })} />}
         </div>
+        <fieldset className="st-rules">
+          <legend className="az-field__label">Cuts</legend>
+          <span className="muted">{cutting ? 'Made in one clip, so people, light and room stay the same. A cut lasts longer when its lines need it.' : 'One camera position for the whole shot.'}</span>
+          {value.cuts.map((cut, index) => (
+            <div key={index} className="st-cut">
+              <div className="st-inline st-inline--spread">
+                <strong>Cut {index + 1}</strong>
+                <IconButton icon="trash-2" label={`Remove cut ${index + 1}`} onClick={() => dropCut(index)} />
+              </div>
+              <Textarea aria-label={`Action of cut ${index + 1}`} rows={2} required placeholder="What happens" value={cut.action} onChange={(e) => setCut(index, { action: e.target.value })} />
+              <div className="st-pair">
+                <Input label={`Framing of cut ${index + 1}`} placeholder="Close-up at eye level" value={cut.framing} onChange={(e) => setCut(index, { framing: e.target.value })} />
+                <Input label={`Camera of cut ${index + 1}`} placeholder="Holds still" value={cut.camera} onChange={(e) => setCut(index, { camera: e.target.value })} />
+                <Input label={`Seconds of cut ${index + 1}`} type="number" min={1.5} max={10} step={0.5} value={String(cut.seconds)} onChange={(e) => setCut(index, { seconds: Number(e.target.value) })} />
+              </div>
+            </div>
+          ))}
+          <div><Button size="sm" variant="secondary" icon="plus" disabled={value.cuts.length >= 6} onClick={addCut}>Add cut</Button></div>
+        </fieldset>
         <fieldset className="st-rules">
           <legend className="az-field__label">Dialogue</legend>
           {value.dialogue.length === 0 && <span className="muted">Nobody speaks in this shot.</span>}
@@ -192,6 +221,7 @@ function SpecEditor({ projectId, shot, onDirty }: { projectId: ID; shot: Shot; o
               <Select aria-label={`Speaker of line ${index + 1}`} options={speakerOptions(line.speaker_item_id)} value={line.speaker_item_id} onChange={(e) => setLine(index, { speaker_item_id: e.target.value })} />
               <Input aria-label={`Line ${index + 1}`} placeholder="What they say" value={line.line} onChange={(e) => setLine(index, { line: e.target.value })} />
               <Input aria-label={`Manner of line ${index + 1}`} placeholder="How, for example quietly" value={line.manner} onChange={(e) => setLine(index, { manner: e.target.value })} />
+              {cutting && <Select aria-label={`Cut of line ${index + 1}`} options={value.cuts.map((_, i) => ({ value: String(i + 1), label: `Cut ${i + 1}` }))} value={String(line.cut ?? 1)} onChange={(e) => setLine(index, { cut: Number(e.target.value) })} />}
               <IconButton icon="trash-2" label={`Remove line ${index + 1}`} onClick={() => draft.set({ dialogue: value.dialogue.filter((_, i) => i !== index) })} />
             </div>
           ))}

@@ -252,3 +252,5 @@
   .az-toast-stack { left: 16px; right: 16px; bottom: 16px; }
   .az-props { grid-template-columns: 100px minmax(0, 1fr); }
 }
+
+.st-cut { display: grid; gap: var(--az-space-2, 8px); padding: var(--az-space-3, 12px) 0; border-top: 1px solid var(--az-border, #8884); }

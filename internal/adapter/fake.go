@@ -20,6 +20,8 @@ import (
 
 // Fake is the practice model: it needs no GPU and always answers the same way.
 // Its first take of a run fails review, so the repair step can be seen working.
+var aboutLine = regexp.MustCompile(`lasts about (\d+) seconds`)
+
 type Fake struct{}
 
 func (Fake) wait(ctx context.Context, m domain.Model, p Progress) error {
@@ -48,6 +50,19 @@ func (f Fake) Chat(ctx context.Context, m domain.Model, r ChatRequest) (json.Raw
 	var out any
 	switch r.Role {
 	case domain.RoleWriter:
+		if strings.Contains(r.User, "\nThe idea: ") {
+			var secs float64 = 60
+			if m := aboutLine.FindStringSubmatch(r.User); m != nil {
+				fmt.Sscan(m[1], &secs)
+			}
+			out = map[string]any{"title": "The Return", "logline": "Mara finds her brother's coat on her own chair.", "hook": "Mara runs up the stairs with a coat over her arm", "ending": "Somebody knocks from inside the cupboard",
+				"characters": []any{map[string]any{"name": "Mara", "look": "a woman of 34 with a narrow face, short copper hair and a small gap between her front teeth", "clothes": "a grey wool jumper, black trousers, white trainers", "voice": "a woman of 34, clear and quick, slightly hoarse"}},
+				"places":     []any{map[string]any{"name": "Attic room", "look": "a low attic room of three by four metres, white boards, one round window on the left, an iron bed and a red chair"}},
+				"props":      []any{map[string]any{"name": "Old coat", "look": "a long brown coat with one missing button"}},
+				"scenes": []any{map[string]any{"title": "The chair", "place": "Attic room", "characters": []string{"Mara"}, "what_happens": "She finds the coat.", "what_changes": "She knows that he is back.", "seconds": secs / 2},
+					map[string]any{"title": "The knock", "place": "Attic room", "characters": []string{"Mara"}, "what_happens": "She hears a knock.", "what_changes": "She isn't alone.", "seconds": secs / 2}}}
+			break
+		}
 		items, who := []string{}, ""
 		for _, x := range itemLine.FindAllStringSubmatch(r.User, -1) {
 			items = append(items, x[2])

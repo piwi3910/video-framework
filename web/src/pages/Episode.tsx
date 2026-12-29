@@ -50,6 +50,23 @@ function WriteDialog({ scene, onClose }: { scene: Scene; onClose: () => void }) 
   );
 }
 
+function PlanDialog({ projectId, episodeId, onClose }: { projectId: ID; episodeId: ID; onClose: () => void }) {
+  const [idea, setIdea] = useState('');
+  const [seconds, setSeconds] = useState('60');
+  const plan = useAction(() => api.planEpisode(episodeId, { idea: idea.trim(), seconds: Number(seconds) }), {
+    stale: [['jobs'], keys.queue], done: 'Plan queued. Scenes appear here, and new people and places as drafts in the library.', shown: true,
+  });
+  return (
+    <FormDialog
+      title="Plan from an idea" submitLabel="Plan episode" submitIcon="sparkles" onSubmit={() => plan.mutateAsync(undefined)} onClose={onClose}
+      description={<>The writer makes the scenes, and drafts of the characters, clothes, voices, places and props with a first picture. You approve those in the <Link to={`/projects/${projectId}`}>library</Link> before any shot is written.</>}
+    >
+      <Textarea label="Idea" required rows={6} placeholder="Who wants what, and what stands in the way?" value={idea} onChange={(e) => setIdea(e.target.value)} />
+      <Input label="Length in seconds" type="number" min={15} max={180} step={5} hint="60 or more earns on TikTok. Above 180 it is no longer a Short." value={seconds} onChange={(e) => setSeconds(e.target.value)} />
+    </FormDialog>
+  );
+}
+
 function NewShotDialog({ projectId, scene, onClose }: { projectId: ID; scene: Scene; onClose: () => void }) {
   const navigate = useNavigate();
   const [title, setTitle] = useState('');
@@ -145,7 +162,7 @@ export default function Episode() {
   // There is no endpoint for one episode, so it comes from the list.
   const episodes = useEpisodes(projectId);
   const scenes = useScenes(episodeId);
-  const [dialog, setDialog] = useState<'edit' | 'scene' | 'run' | null>(null);
+  const [dialog, setDialog] = useState<'edit' | 'scene' | 'plan' | 'run' | null>(null);
   const run = useAction((options: RunOptions) => api.runEpisode(episodeId, options), { stale: [['jobs'], keys.queue, ['scenes']], done: (jobs) => `${plural(jobs.length, 'job')} queued`, shown: true });
   const episode = episodes.data?.find((e) => e.id === episodeId);
   const title = episode ? `${episode.number}. ${episode.title}` : 'Episode';
@@ -173,13 +190,14 @@ export default function Episode() {
               {scenes.data && scenes.data.length > 0 && <><ExportSection episodeId={episodeId} /><MusicSection episodeId={episodeId} /></>}
               <Load query={scenes}>
                 {(list) => list.length === 0
-                  ? <EmptyState icon="clapperboard" title="No scenes yet" description="A scene is one place and time. Add one, then write its shots from a brief." action={add} />
+                  ? <EmptyState icon="clapperboard" title="No scenes yet" description="Give the writer an idea, or add scenes yourself." action={<span className="st-inline"><Button icon="sparkles" onClick={() => setDialog('plan')}>Plan from an idea</Button><Button variant="secondary" icon="plus" onClick={() => setDialog('scene')}>Add scene</Button></span>} />
                   : list.map((scene) => <SceneBoard key={scene.id} projectId={projectId} scene={scene} />)}
               </Load>
             </>
           )}
       </Load>
       {dialog === 'run' && <RunDialog title="Run episode" description="Runs every shot that does not have this quality yet, or that changed since. Approved shots are left alone." submitLabel="Run episode" quality="storyboard" onRun={run.mutateAsync} onClose={() => setDialog(null)} />}
+      {dialog === 'plan' && <PlanDialog projectId={projectId} episodeId={episodeId} onClose={() => setDialog(null)} />}
       {dialog === 'scene' && <SceneDialog episodeId={episodeId} onClose={() => setDialog(null)} />}
       {dialog === 'edit' && episode && <EpisodeDialog projectId={projectId} episode={episode} onClose={() => setDialog(null)} />}
     </Page>

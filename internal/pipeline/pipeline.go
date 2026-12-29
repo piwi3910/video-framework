@@ -37,7 +37,7 @@ type Pipeline struct {
 func New(s *store.Store, q *queue.Queue) *Pipeline {
 	p := &Pipeline{s, q}
 	q.Handlers = map[string]queue.Handler{
-		"write": p.write, "reference": p.reference, "prompt": p.prompt, "render": p.render,
+		"write": p.write, "plan": p.plan, "reference": p.reference, "prompt": p.prompt, "render": p.render,
 		"review": p.review, "rules": p.rules, "check": p.check, "decide": p.decide, "repair": p.repair,
 		"chat": p.chat, "voice": p.speech, "sound": p.sound, "resound": p.sound, "upscale": p.upscale,
 	}
@@ -1087,6 +1087,17 @@ type written struct {
 			Manner  string `json:"manner"`
 		} `json:"dialogue"`
 		Items []string `json:"items"`
+		Cuts  []struct {
+			Seconds float64 `json:"seconds"`
+			Framing string  `json:"framing"`
+			Camera  string  `json:"camera"`
+			Action  string  `json:"action"`
+			Lines   []struct {
+				Speaker string `json:"speaker"`
+				Line    string `json:"line"`
+				Manner  string `json:"manner"`
+			} `json:"lines"`
+		} `json:"cuts"`
 	} `json:"shots"`
 }
 
@@ -1122,7 +1133,7 @@ func (p *Pipeline) write(ctx context.Context, r queue.Run) (res queue.Result, er
 	}
 	byName, names := map[string]domain.LibraryItem{}, []string{}
 	var q strings.Builder
-	fmt.Fprintf(&q, "Project: %s\n%s\n\nScene: %s\n%s\n\nLibrary items you can use:\n", l.project.Name, l.project.Description, scene.Title, scene.Description)
+	fmt.Fprintf(&q, "%s\n\nProject: %s\n%s\n\nScene: %s\n%s\n\nLibrary items you can use:\n", writeRules, l.project.Name, l.project.Description, scene.Title, scene.Description)
 	for _, i := range items {
 		n := i.Name
 		if _, dup := byName[strings.ToLower(n)]; dup { // names are unique per kind only
@@ -1146,20 +1157,39 @@ func (p *Pipeline) write(ctx context.Context, r queue.Run) (res queue.Result, er
 	if in.Shots > 0 {
 		fmt.Fprintf(&q, "Write exactly %d shots.\n", in.Shots)
 	}
-	s, item := typ("string"), typ("string")
+	s, item, speaker := typ("string"), typ("string"), typ("string")
+	people := []string{}
+	for _, n := range names {
+		if byName[strings.ToLower(n)].Kind == domain.KindCharacter {
+			people = append(people, n)
+		}
+	}
 	if len(names) > 0 {
 		item = enum(names...)
 	}
-	w, err := chat[written](ctx, l, adapter.ChatRequest{User: q.String(), Schema: obj(map[string]any{"shots": arr(obj(map[string]any{
-		"title": s, "action": s, "framing": s, "camera": s, "sound": s, "duration_s": map[string]any{"type": "number", "minimum": 4, "maximum": 15},
-		"dialogue": arr(obj(map[string]any{"speaker": item, "line": s, "manner": s})), "items": arr(item)}))})})
-	if err != nil {
-		return
+	lines := arr(inOrder{{"speaker", speaker}, {"line", s}, {"manner", s}})
+	if len(people) > 0 {
+		lines = arr(inOrder{{"speaker", enum(people...)}, {"line", s}, {"manner", s}})
 	}
-	if len(w.Shots) == 0 {
-		return res, errors.New("the writer sent no shots")
+	cut := inOrder{{"framing", s}, {"camera", s}, {"action", s}, {"lines", lines}, {"seconds", map[string]any{"type": "number", "minimum": 1.5, "maximum": 10}}}
+	schema := inOrder{{"shots", arr(inOrder{{"title", s}, {"action", map[string]any{"type": "string", "description": "the whole shot in one sentence"}}, {"items", arr(item)}, {"sound", s}, {"cuts", arr(cut)}})}}
+	var w written
+	var bad []string
+	ask, tries := q.String(), 0
+	for tries = 1; ; tries++ {
+		if w, err = chat[written](ctx, l, adapter.ChatRequest{User: ask, Schema: schema, MaxTokens: 8000}); err != nil {
+			return
+		}
+		if len(w.Shots) == 0 {
+			return res, errNoShots
+		}
+		if bad = writingProblems(w, sceneSeconds(scene.Description)); len(bad) == 0 || tries == writeTries {
+			break
+		}
+		was, _ := json.Marshal(w)
+		ask = fmt.Sprintf("%s\nYour last answer:\n%s\n\nCorrect only this and send all shots again:\n- %s\n", q.String(), was, strings.Join(bad, "\n- "))
 	}
-	out := map[string]any{"answer": w}
+	out := map[string]any{"answer": w, "tries": tries, "left_wrong": bad}
 	return queue.Result{Output: out, Apply: func(t *store.T) error {
 		unknown, made := []string{}, []string{}
 		for _, x := range w.Shots {
@@ -1177,9 +1207,9 @@ func (p *Pipeline) write(ctx context.Context, r queue.Run) (res queue.Result, er
 			for _, n := range x.Items {
 				use(n)
 			}
-			for _, d := range x.Dialogue {
-				if i, ok := use(d.Speaker); ok && i.Kind == domain.KindCharacter && strings.TrimSpace(d.Line) != "" {
-					spec.Dialogue = append(spec.Dialogue, domain.DialogueLine{SpeakerItemID: i.ID, Line: d.Line, Manner: d.Manner})
+			say := func(who, line, manner string, cut int) {
+				if i, ok := use(who); ok && i.Kind == domain.KindCharacter && strings.TrimSpace(line) != "" {
+					spec.Dialogue = append(spec.Dialogue, domain.DialogueLine{SpeakerItemID: i.ID, Line: line, Manner: manner, Cut: cut})
 					for _, v := range items { // the character's voice comes along with the line
 						if v.Kind == domain.KindVoice && v.ParentID != nil && *v.ParentID == i.ID {
 							if !slices.Contains(ids, v.ID) {
@@ -1188,6 +1218,19 @@ func (p *Pipeline) write(ctx context.Context, r queue.Run) (res queue.Result, er
 						}
 					}
 				}
+			}
+			for _, d := range x.Dialogue {
+				say(d.Speaker, d.Line, d.Manner, 0)
+			}
+			for n, c := range x.Cuts[:min(6, len(x.Cuts))] {
+				spec.Cuts = append(spec.Cuts, domain.Cut{Seconds: min(max(c.Seconds, 1.5), 10), Framing: c.Framing, Camera: c.Camera, Action: c.Action})
+				for _, d := range c.Lines {
+					say(d.Speaker, d.Line, d.Manner, n+1)
+				}
+			}
+			if len(spec.Cuts) == 1 {
+				c := spec.Cuts[0]
+				spec.Action, spec.Framing, spec.Camera, spec.DurationS, spec.Cuts = c.Action, c.Framing, c.Camera, max(c.Seconds, 4), nil
 			}
 			title := x.Title
 			if strings.TrimSpace(title) == "" {

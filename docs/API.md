@@ -36,6 +36,7 @@ PATCH changes only the fields sent.
 | GET, POST `/episodes/{id}/scenes` | title, description? | Scene |
 | GET, PATCH `/scenes/{id}` | title?, description? | Scene |
 | DELETE `/scenes/{id}` | | 204, with its shots and takes |
+| POST `/episodes/{id}/plan` | idea, seconds? (15 to 180, usually 60) | Job. The writer turns the idea into scenes and into library drafts of characters, clothes, voices, places and props, each with a first picture. 409 when the episode has scenes |
 | POST `/scenes/{id}/write` | brief, shots?, priority?, run_after? | Job. The writer adds draft shots |
 | GET, POST `/scenes/{id}/shots` | title, spec?, item_ids? | Shot |
 | GET, PATCH `/shots/{id}` | title?, spec?, item_ids? | Shot. Items new to the shot are pinned at their approved version; the others keep the version they have. 409 while the shot is working |

@@ -121,6 +121,7 @@ export const api = {
   createScene: (episodeId: T.ID, body: { title: string; description?: string }) => post<T.Scene>(`/episodes/${episodeId}/scenes`, body),
   updateScene: (id: T.ID, body: { title?: string; description?: string }) => patch<T.Scene>(`/scenes/${id}`, body),
   deleteScene: (id: T.ID) => del(`/scenes/${id}`),
+  planEpisode: (id: T.ID, body: { idea: string; seconds: number } & RunOptions) => post<T.Job>(`/episodes/${id}/plan`, body),
   writeScene: (id: T.ID, body: { brief: string; shots?: number } & RunOptions) => post<T.Job>(`/scenes/${id}/write`, body),
   runScene: (id: T.ID, body: RunOptions) => post<T.Job[]>(`/scenes/${id}/run`, body),
 
