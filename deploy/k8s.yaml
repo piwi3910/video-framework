@@ -76,3 +76,39 @@ spec:
   podSelector: {matchLabels: {app: render}}
   policyTypes: [Ingress]
   ingress: [{from: [{podSelector: {matchLabels: {app: studio}}}], ports: [{port: 8188}]}]
+---
+# Measures faces, words, voices and cuts. No GPU.
+apiVersion: v1
+kind: Service
+metadata: {name: checks, namespace: studio}
+spec: {selector: {app: checks}, ports: [{port: 8090}]}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: checks, namespace: studio}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: checks}}
+  template:
+    metadata: {labels: {app: checks}}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      containers:
+      - name: checks
+        image: python:3.13-trixie
+        command: [bash, /studio/deploy/checks.sh]
+        ports: [{containerPort: 8090}]
+        readinessProbe: {httpGet: {path: /health, port: 8090}, periodSeconds: 10}
+        resources: {requests: {cpu: "1", memory: 2Gi}, limits: {cpu: "8", memory: 6Gi}}
+        volumeMounts: [{name: studio, mountPath: /studio}]
+      volumes: [{name: studio, hostPath: {path: /data/studio, type: Directory}}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: checks-only-from-studio, namespace: studio}
+spec:
+  podSelector: {matchLabels: {app: checks}}
+  policyTypes: [Ingress]
+  ingress: [{from: [{podSelector: {matchLabels: {app: studio}}}], ports: [{port: 8090}]}]

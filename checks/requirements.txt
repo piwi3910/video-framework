@@ -1,0 +1,6 @@
+faster-whisper==1.2.1
+num2words==0.5.14
+numpy==2.6.0
+opencv-python-headless==5.1.0.95
+python-multipart==0.0.37
+sherpa-onnx==2.0.4

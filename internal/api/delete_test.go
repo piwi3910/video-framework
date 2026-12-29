@@ -180,7 +180,7 @@ func TestDeleteShotsScenesAndEpisodes(t *testing.T) {
 	if sh := do[[]domain.Shot](e, "GET", "/scenes/"+s.scene.ID+"/shots", nil, 200); len(sh) != 1 || sh[0].TakeCount != 1 {
 		t.Fatalf("shots: %+v", sh)
 	}
-	if n := len(do[[]domain.Job](e, "GET", "/jobs?shot_id="+s.shot.ID, nil, 200)); n != 5 {
+	if n := len(do[[]domain.Job](e, "GET", "/jobs?shot_id="+s.shot.ID, nil, 200)); n != 6 {
 		t.Fatalf("the other shot has %d jobs", n)
 	}
 

@@ -124,6 +124,11 @@ func (f Fake) Media(ctx context.Context, m domain.Model, r MediaRequest, _ strin
 	return Blob{"image/png", b.Bytes()}, nil
 }
 
+// Measure finds nothing wrong, and reports no numbers because it measured nothing.
+func (f Fake) Measure(ctx context.Context, m domain.Model, _ MeasureRequest) (Measurement, error) {
+	return Measurement{Measured: map[string]any{}, Findings: []domain.Finding{}}, f.wait(ctx, m, nil)
+}
+
 func (Fake) Test(context.Context, domain.Model) (string, error) {
 	return strings.TrimSpace("The practice model is ready. It makes placeholder pictures, not real renders."), nil
 }

@@ -59,5 +59,37 @@ An export fixes its takes when it is queued. Its `status` follows its job (`job_
 Every DELETE answers 409 with the reason while something that isn't finished (a job or an export) still needs what is being deleted.
 It also deletes the finished jobs of what is gone. Media moves to `trash/<time>/` in the data folder; nothing empties that folder.
 
+A take's `check` job, if the project has a checker, has a `CheckOutput` as its `output`: the measured numbers and what they led to. Its findings are also on the take, with source `checker`.
+
 An agent only accepts a model with the capability it `needs` (400 otherwise).
 API keys are never sent or stored: `options.api_key_env` names an environment variable on the server.
+
+## Checks service
+
+The `checks` adapter talks to the service in [`checks`](../checks). Another service can take its place if it answers the same way.
+
+`GET /health` returns `{"ok": true, "checks": ["faces", ...]}` once the models are loaded.
+
+`POST /check` is multipart, with a `Content-Length`:
+
+| Field | What |
+| --- | --- |
+| `video` | the take |
+| `spec` | `{"people": [{"name", "faces": 2, "voice": true}], "lines": [{"person": 0, "text"}], "language": "English"}`. `faces` is how many pictures follow, `person` is an index in `people`, and lines are in shot order |
+| `face_<i>_<n>` | picture `n` of person `i`, both from 0 |
+| `voice_<i>` | voice sample of person `i` |
+
+It returns `{"measured": {...}, "findings": [{"code", "severity", "detail"}]}`. Errors are `{"error"}`: 400 bad form or spec, 411 no length, 413 too large, 422 a file that can't be read.
+
+| Code | Fails when | Warns when |
+| --- | --- | --- |
+| `F-FACE` | the median likeness to the pictures is under 0.363 | the face is never recognisable, or no picture shows one |
+| `F-COUNT` | more faces are visible at once than the shot has people | |
+| `F-WORDS` | the words differ from the script, or somebody speaks in a shot without lines | |
+| `F-TAIL` | | speech ends under 0.2 s before the clip does |
+| `F-VOICE` | likeness to the sample is under 0.25 | it is 0.25 to 0.35, or the sample is too short |
+| `F-FREEZE` | over 12 frames in a row are identical, the last second aside | |
+| `F-BLACK` | a frame is black | |
+| `F-CUT` | the picture cuts | |
+
+The adapter itself adds `F-MEDIA`, a warning, when the take is one of the practice model's stills.

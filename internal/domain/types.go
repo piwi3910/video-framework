@@ -214,9 +214,11 @@ const (
 	CapImage  = "image"
 	CapVideo  = "video"
 	CapAudio  = "audio"
+
+	CapMeasure = "measure"
 )
 
-var Capabilities = []string{CapText, CapVision, CapImage, CapVideo, CapAudio}
+var Capabilities = []string{CapText, CapVision, CapImage, CapVideo, CapAudio, CapMeasure}
 
 type Pool struct {
 	ID            string  `json:"id"`
@@ -229,7 +231,7 @@ type Pool struct {
 type Model struct {
 	ID           string         `json:"id"`
 	Name         string         `json:"name"`
-	Adapter      string         `json:"adapter"` // openai | comfyui | fake
+	Adapter      string         `json:"adapter"` // openai | comfyui | checks | fake
 	BaseURL      string         `json:"base_url"`
 	Model        string         `json:"model"`
 	Capabilities []string       `json:"capabilities"`
@@ -266,6 +268,7 @@ const (
 	RoleRenderer    = "renderer"
 	RoleReviewer    = "reviewer"
 	RoleRuleChecker = "rule_checker"
+	RoleChecker     = "checker"
 	RoleRepair      = "repair"
 )
 

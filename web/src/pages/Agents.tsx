@@ -43,7 +43,7 @@ function AgentCard({ agent, models }: { agent: Agent; models: Model[] }) {
         <ModelPicker needs={agent.needs} models={models} value={value.model_id} emptyLabel="No model" onChange={(model_id) => draft.set({ model_id })} />
         <Input label="Attempts" type="number" min={1} step={1} hint="How often a failed job is tried" value={value.max_attempts} onChange={(e) => draft.set({ max_attempts: e.target.value })} />
       </div>
-      <Textarea label="Instructions" rows={8} mono value={value.instructions} onChange={(e) => draft.set({ instructions: e.target.value })} />
+      {agent.needs !== 'measure' && <Textarea label="Instructions" rows={8} mono value={value.instructions} onChange={(e) => draft.set({ instructions: e.target.value })} />}
       {save.isError && <ErrorNote error={save.error} title="The agent was not saved" />}
     </SettingsSection>
   );
@@ -73,6 +73,7 @@ function AgentsTab() {
 const ADAPTERS: { value: Model['adapter']; label: string; hint: string }[] = [
   { value: 'openai', label: 'OpenAI API (vLLM and similar)', hint: 'For example http://127.0.0.1:8000/v1' },
   { value: 'comfyui', label: 'ComfyUI', hint: 'For example http://127.0.0.1:8188' },
+  { value: 'checks', label: 'Checks service', hint: 'For example http://127.0.0.1:8090' },
   { value: 'fake', label: 'Fake, needs no GPU', hint: 'Not used by the fake adapter' },
 ];
 

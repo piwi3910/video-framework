@@ -138,7 +138,7 @@ func TestFailedReviewIsRepairedThenWaitsForAPerson(t *testing.T) {
 	e := start(t, t.TempDir())
 	e.practice(M{"fail_first_take": true})
 	s := e.story()
-	if jobs := do[[]domain.Job](e, "POST", "/shots/"+s.shot.ID+"/run", M{}, 201); len(jobs) != 5 {
+	if jobs := do[[]domain.Job](e, "POST", "/shots/"+s.shot.ID+"/run", M{}, 201); len(jobs) != 6 {
 		t.Fatalf("got %d jobs", len(jobs))
 	}
 	eventually(t, "the shot needs you", func() bool { return e.shot(s.shot.ID).Status == domain.ShotNeedsYou })
@@ -266,7 +266,7 @@ func TestAgentsPointToDifferentModels(t *testing.T) {
 	do[[]domain.Job](e, "POST", "/shots/"+s.shot.ID+"/run", M{}, 201)
 	eventually(t, "the shot needs you", func() bool { return e.shot(s.shot.ID).Status == domain.ShotNeedsYou })
 	for _, j := range do[[]domain.Job](e, "GET", "/jobs?shot_id="+s.shot.ID, nil, 200) {
-		want := map[string]string{"render": "Practice model", "review": "Eyes", "rules": "Eyes"}[j.Type]
+		want := map[string]string{"render": "Practice model", "review": "Eyes", "rules": "Eyes", "check": "Practice model"}[j.Type]
 		if j.ModelName != want {
 			t.Errorf("%s ran on %q, want %q", j.Type, j.ModelName, want)
 		}
@@ -335,7 +335,7 @@ func TestScheduleCancelAndRetry(t *testing.T) {
 	job := func(i int) domain.Job { return do[domain.Job](e, "GET", "/jobs/"+jobs[i].ID, nil, 200) }
 	eventually(t, "the render runs", func() bool { return job(1).Status == domain.JobRunning })
 	do[domain.Job](e, "POST", "/jobs/"+jobs[1].ID+"/cancel", nil, 200)
-	for i := 1; i < 5; i++ {
+	for i := 1; i < 6; i++ {
 		if job(i).Status != domain.JobCancelled {
 			t.Fatalf("job %d is %s", i, job(i).Status)
 		}

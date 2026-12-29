@@ -38,7 +38,7 @@ func New(s *store.Store, q *queue.Queue) *Pipeline {
 	p := &Pipeline{s, q}
 	q.Handlers = map[string]queue.Handler{
 		"write": p.write, "reference": p.reference, "prompt": p.prompt, "render": p.render,
-		"review": p.review, "rules": p.rules, "decide": p.decide, "repair": p.repair,
+		"review": p.review, "rules": p.rules, "check": p.check, "decide": p.decide, "repair": p.repair,
 	}
 	q.Handlers["export"] = p.export
 	q.OnFailed = p.failed
@@ -92,7 +92,16 @@ func (p *Pipeline) startTake(t *store.T, s domain.Shot, k domain.Take, w When) (
 	b := add("render", domain.RoleRenderer, "Render", a)
 	c := add("review", domain.RoleReviewer, "Review", b)
 	d := add("rules", domain.RoleRuleChecker, "Check rules", b)
-	add("decide", "", "Decide", c, d)
+	before := []string{c, d}
+	// A studio without a checker keeps working: its takes are only reviewed.
+	checker, e := t.AgentFor(proj.ID, domain.RoleChecker)
+	if e != nil {
+		return nil, e
+	}
+	if checker.ModelID != nil {
+		before = append(before, add("check", domain.RoleChecker, "Measure", b))
+	}
+	add("decide", "", "Decide", before...)
 	return out, err
 }
 
@@ -175,7 +184,11 @@ func (p *Pipeline) enqueueRepair(t *store.T, s domain.Shot, k domain.Take, round
 	if err != nil {
 		return domain.Job{}, err
 	}
-	return t.Enqueue(store.NewJob{ProjectID: proj.ID, ShotID: s.ID, TakeID: k.ID, Type: "repair", Agent: domain.RoleRepair, Title: fmt.Sprintf("Choose a fix: %s, take %d", s.Title, k.Number), Priority: w.Priority, Input: repairInput{round}})
+	agent := domain.RoleRepair
+	if onlyLuck(k.Findings) {
+		agent = "" // needs no model
+	}
+	return t.Enqueue(store.NewJob{ProjectID: proj.ID, ShotID: s.ID, TakeID: k.ID, Type: "repair", Agent: agent, Title: fmt.Sprintf("Choose a fix: %s, take %d", s.Title, k.Number), Priority: w.Priority, Input: repairInput{round}})
 }
 
 // failed hands a shot back to the user when one of its jobs can't go on.
@@ -584,7 +597,7 @@ func (p *Pipeline) rules(ctx context.Context, r queue.Run) (res queue.Result, er
 }
 
 // Judge is the only place that turns observations into a verdict. It is plain code on purpose.
-func Judge(people int, v Review, rl ruleOutput) []domain.Finding {
+func Judge(people int, v Review, rl ruleOutput, m adapter.Measurement) []domain.Finding {
 	out := []domain.Finding{}
 	add := func(code, sev, src, f string, a ...any) {
 		x := domain.Finding{Code: code, Severity: sev, Source: src, Detail: fmt.Sprintf(f, a...)}
@@ -610,6 +623,9 @@ func Judge(people int, v Review, rl ruleOutput) []domain.Finding {
 			add("L-RULE", domain.SeverityFail, "rule checker", "%s Seen: %s", sentence(rl.Rules[c.Rule-1]), c.Seen)
 		}
 	}
+	for _, f := range m.Findings {
+		add(f.Code, f.Severity, "checker", "%s", f.Detail)
+	}
 	return out
 }
 
@@ -620,17 +636,14 @@ func (p *Pipeline) decide(ctx context.Context, r queue.Run) (res queue.Result, e
 	}
 	var v Review
 	var rl ruleOutput
+	var m adapter.Measurement
 	err = p.S.Do(ctx, func(t *store.T) error {
 		for _, d := range r.Job.DependsOn {
 			j, err := t.Job(d)
 			if err != nil {
 				return err
 			}
-			var dst any = &v
-			if j.Type == "rules" {
-				dst = &rl
-			}
-			if err := json.Unmarshal(j.Output, dst); err != nil {
+			if err := stepOutput(j, &v, &rl, &m); err != nil {
 				return err
 			}
 		}
@@ -645,7 +658,7 @@ func (p *Pipeline) decide(ctx context.Context, r queue.Run) (res queue.Result, e
 			people++
 		}
 	}
-	find := Judge(people, v, rl)
+	find := Judge(people, v, rl, m)
 	fails := slices.ContainsFunc(find, func(f domain.Finding) bool { return f.Severity == domain.SeverityFail })
 	next := "ask_you"
 	if fails && l.take.Round < MaxRounds {
@@ -713,19 +726,11 @@ func (p *Pipeline) repair(ctx context.Context, r queue.Run) (res queue.Result, e
 		return
 	}
 	k := l.take
-	var q strings.Builder
-	fmt.Fprintf(&q, "Current shot:\naction: %s\nframing: %s\ncamera: %s\nsound: %s\n\nFindings:\n", k.Spec.Action, k.Spec.Framing, k.Spec.Camera, k.Spec.Sound)
-	for _, f := range k.Findings {
-		if f.Severity == domain.SeverityFail {
-			fmt.Fprintf(&q, "- %s\n", f.Detail)
+	fix := Fix{Field: "seed", Why: "The wording is clear, and this take missed it."}
+	if r.Job.Agent != nil {
+		if fix, err = p.askForFix(ctx, l); err != nil {
+			return
 		}
-	}
-	if k.Change != "" {
-		fmt.Fprintf(&q, "\nThe previous change, which was not enough: %s\n", k.Change)
-	}
-	fix, err := chat[Fix](ctx, l, adapter.ChatRequest{User: q.String(), Schema: obj(map[string]any{"field": enum("action", "framing", "camera", "sound", "seed"), "value": typ("string"), "why": typ("string")})})
-	if err != nil {
-		return
 	}
 	spec, sd := k.Spec, k.Seed
 	spec = fix.apply(spec)
@@ -740,6 +745,21 @@ func (p *Pipeline) repair(ctx context.Context, r queue.Run) (res queue.Result, e
 		_, err = p.startTake(t, s, domain.Take{ShotID: s.ID, Round: in.Round, Seed: sd, Change: fix.String(), Spec: spec}, When{Priority: r.Job.Priority})
 		return err
 	}}, nil
+}
+
+func (p *Pipeline) askForFix(ctx context.Context, l loaded) (Fix, error) {
+	k := l.take
+	var q strings.Builder
+	fmt.Fprintf(&q, "Current shot:\naction: %s\nframing: %s\ncamera: %s\nsound: %s\n\nFindings:\n", k.Spec.Action, k.Spec.Framing, k.Spec.Camera, k.Spec.Sound)
+	for _, f := range k.Findings {
+		if f.Severity == domain.SeverityFail {
+			fmt.Fprintf(&q, "- %s\n", f.Detail)
+		}
+	}
+	if k.Change != "" {
+		fmt.Fprintf(&q, "\nThe previous change, which was not enough: %s\n", k.Change)
+	}
+	return chat[Fix](ctx, l, adapter.ChatRequest{User: q.String(), Schema: obj(map[string]any{"field": enum("action", "framing", "camera", "sound", "seed"), "value": typ("string"), "why": typ("string")})})
 }
 
 // --- Library and story steps

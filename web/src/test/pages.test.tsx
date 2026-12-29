@@ -163,3 +163,35 @@ test('a load error shows the API message with a way to try again', async () => {
   expect((await screen.findAllByText('There is no shot with this id.')).length).toBeGreaterThan(0);
   expect(screen.getAllByRole('button', { name: 'Try again' }).length).toBeGreaterThan(0);
 });
+
+test('a take shows plain labels for findings and the measured numbers', async () => {
+  const { db } = installMockApi();
+  db.takes[0]!.findings = [{ code: 'F-WORDS', severity: 'fail', detail: 'Heard "He knew." Expected "He knew. All this time."', source: 'checker' }];
+  db.jobs.push({
+    ...db.jobs.at(-1)!, id: 'j9', shot_id: 's1', take_id: 't2', item_id: null, type: 'check', agent: 'checker', status: 'succeeded', error: '',
+    output: {
+      measured: {
+        frames: 124, seconds: 5.17, faces_most: 1, people: [{ name: 'Mara', face_median: 0.746, face_worst: 0.71, frames_seen: 21 }],
+        heard: 'He knew.', speech_ends: 4.5, voices: [{ name: 'Mara', line: null, score: 0.53, seconds: 1.6 }], longest_freeze: 0, hard_cuts: 0,
+      },
+      findings: [],
+    },
+  });
+  renderApp('/projects/p1/shots/s1');
+  const take = await screen.findByRole('listitem', { name: 'Take 2' });
+  expect(within(take).getByText('Spoken words').getAttribute('title')).toBe('F-WORDS');
+  await within(take).findByText('Measurements');
+  expect(within(take).getByText('Face of Mara').nextElementSibling!.textContent).toBe('0.75, lowest 0.71');
+  expect(within(take).getByText('Voice of Mara').nextElementSibling!.textContent).toBe('0.53');
+  expect(within(screen.getByRole('listitem', { name: 'Take 1' })).queryByText('Measurements')).toBeNull();
+});
+
+test('the checker is offered measuring models and has no instructions', async () => {
+  const { db } = installMockApi();
+  db.agents.push({ role: 'checker', name: 'Checker', description: 'Measures takes.', needs: 'measure', model_id: null, instructions: '', max_attempts: 2 });
+  db.models.push({ ...db.models[0]!, id: 'm9', name: 'Checks', adapter: 'checks', capabilities: ['measure'] });
+  renderApp('/agents');
+  await screen.findByText('Measures takes.');
+  expect(optionsOf(screen.getAllByLabelText('Model').at(-1)!)).toEqual(['No model', 'Checks']);
+  expect(screen.getAllByLabelText('Instructions')).toHaveLength(db.agents.length - 1);
+});

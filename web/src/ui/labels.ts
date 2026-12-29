@@ -25,7 +25,15 @@ export const FILE_ROLES: Record<FileRole, string> = {
 };
 
 export const CAPABILITIES: Record<Capability, string> = {
-  text: 'Text', vision: 'Vision', image: 'Image', video: 'Video', audio: 'Audio',
+  text: 'Text', vision: 'Vision', image: 'Image', video: 'Video', audio: 'Audio', measure: 'Measure',
+};
+
+/** Codes that are missing here are shown as they are. */
+export const FINDINGS: Record<string, string> = {
+  'F-FACE': 'Face', 'F-COUNT': 'Too many faces', 'F-WORDS': 'Spoken words', 'F-TAIL': 'Late ending', 'F-VOICE': 'Voice',
+  'F-FREEZE': 'Frozen picture', 'F-BLACK': 'Black frames', 'F-CUT': 'Unplanned cut', 'F-MEDIA': 'Not measured',
+  'R-PEOPLE': 'Number of people', 'R-MALFORMED': 'Malformed detail', 'R-CHANGE': 'Sudden change', 'L-RULE': 'Library rule',
+  'P-VOICE': 'No voice sample', 'P-NEGATION': 'Prompt wording', 'P-REFS': 'Pictures left out', JOB: 'Failed job', YOU: 'Your reason',
 };
 
 interface StatusInfo { label: string; tone: BadgeTone; icon: string }
