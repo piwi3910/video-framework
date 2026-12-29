@@ -63,7 +63,7 @@
      "3",
      0
     ],
-    "tile_size": 352,
+    "tile_size": 512,
     "overlap": 64
    }
   },
@@ -148,7 +148,7 @@
      "3",
      0
     ],
-    "tile_size": 320,
+    "tile_size": 512,
     "overlap": 64
    }
   },
