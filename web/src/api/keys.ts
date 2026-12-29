@@ -9,6 +9,7 @@ export const keys = {
   episodes: (projectId: ID) => ['projects', projectId, 'episodes'] as const,
   projectAgents: (projectId: ID) => ['projects', projectId, 'agents'] as const,
   item: (id: ID) => ['items', id] as const,
+  setPreview: (versionId: ID, camera: string) => ['set-preview', versionId, camera] as const,
   itemVersions: (id: ID) => ['items', id, 'versions'] as const,
   exports: (episodeId: ID) => ['exports', episodeId] as const,
   scenes: (episodeId: ID) => ['episodes', episodeId, 'scenes'] as const,
@@ -38,7 +39,7 @@ export function invalidationsFor(event: ChangeEvent): Invalidation[] {
       return [{ queryKey: keys.projects, exact: true }, { queryKey: keys.project(id), exact: true }];
     case 'item':
       // Approving an item makes the shots that pin an older version outdated.
-      return [{ queryKey: keys.item(id) }, inProject('items'), { queryKey: ['shots'] }, { queryKey: ['scenes'] }];
+      return [{ queryKey: keys.item(id) }, inProject('items'), { queryKey: ['set-preview'] }, { queryKey: ['shots'] }, { queryKey: ['scenes'] }];
     case 'episode':
       return [inProject('episodes')];
     case 'scene':

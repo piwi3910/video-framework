@@ -53,6 +53,7 @@ var migrations = []string{
 	`ALTER TABLE takes ADD COLUMN voice_id TEXT REFERENCES files(id)`,
 	`CREATE TABLE messages(id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id), agent TEXT NOT NULL, target TEXT NOT NULL, target_id TEXT NOT NULL, author TEXT NOT NULL, text TEXT NOT NULL, picture_id TEXT REFERENCES files(id), marked_id TEXT REFERENCES files(id), marks TEXT NOT NULL, changes TEXT NOT NULL, state TEXT NOT NULL, error TEXT NOT NULL DEFAULT '', job_id TEXT, seq INTEGER NOT NULL, created_at TEXT NOT NULL);
 	CREATE INDEX messages_thread ON messages(target_id, agent, seq)`,
+	`ALTER TABLE versions ADD COLUMN set_code TEXT`,
 }
 
 func migrate(db *sql.DB) error {

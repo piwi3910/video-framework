@@ -138,10 +138,14 @@ func (t *T) File(id string) (domain.AssetFile, error) {
 
 func (t *T) version(id string) (v domain.ItemVersion, err error) {
 	var rules, c string
-	if err = t.one(`SELECT id, item_id, number, status, description, rules, note, created_at FROM versions WHERE id=?`, []any{id}, &v.ID, &v.ItemID, &v.Number, &v.Status, &v.Description, &rules, &v.Note, &c); err != nil {
+	var set sql.NullString
+	if err = t.one(`SELECT id, item_id, number, status, description, rules, note, created_at, set_code FROM versions WHERE id=?`, []any{id}, &v.ID, &v.ItemID, &v.Number, &v.Status, &v.Description, &rules, &v.Note, &c, &set); err != nil {
 		return
 	}
 	v.CreatedAt = parse(c)
+	if set.Valid {
+		v.Set = json.RawMessage(set.String)
+	}
 	if err = json.Unmarshal([]byte(rules), &v.Rules); err != nil {
 		return
 	}
@@ -288,7 +292,7 @@ func (t *T) draft(i domain.LibraryItem) (domain.ItemVersion, error) {
 		return i.Latest, nil
 	}
 	id := NewID()
-	if err := t.exec(`INSERT INTO versions(id, item_id, number, status, description, rules, note, created_at) VALUES(?,?,?,'draft',?,?,'',?)`, id, i.ID, i.Latest.Number+1, i.Latest.Description, toJSON(i.Latest.Rules), now()); err != nil {
+	if err := t.exec(`INSERT INTO versions(id, item_id, number, status, description, rules, note, created_at, set_code) SELECT ?, item_id, number+1, 'draft', description, rules, '', ?, set_code FROM versions WHERE id=?`, id, now(), i.Latest.ID); err != nil {
 		return domain.ItemVersion{}, err
 	}
 	if err := t.exec(`INSERT INTO version_files(version_id, file_id, role, pos) SELECT ?, file_id, role, pos FROM version_files WHERE version_id=?`, id, i.Latest.ID); err != nil {

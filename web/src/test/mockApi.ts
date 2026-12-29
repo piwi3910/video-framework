@@ -1,6 +1,6 @@
 // A small in-memory server for tests. It never reaches the shipped bundle.
 import type {
-  Agent, AgentOverride, AssetFile, Episode, Export, FileRole, ItemKind, ItemVersion, Job, LibraryItem, Message, Model, Pool, Project, Scene, Shot, Take,
+  Agent, AgentOverride, AssetFile, Episode, Export, FileRole, ItemKind, ItemVersion, Job, LibraryItem, Message, Model, Pool, Project, Scene, SetCode, Shot, Take,
 } from '../api/types';
 
 const T0 = '2026-12-29T10:00:00Z';
@@ -9,7 +9,7 @@ const at = (minutes: number) => new Date(Date.parse(T0) + minutes * 60_000).toIS
 export const picture = (id: string, role: FileRole, name = `${id}.png`, mime = 'image/png'): AssetFile => ({ id, role, name, mime, size: 1_840_000, sha256: 'ab12', url: `/api/files/${id}` });
 
 function version(item: string, number: number, status: 'draft' | 'approved', description: string, rules: string[] = [], files: AssetFile[] = [], note = ''): ItemVersion {
-  return { id: `${item}_v${number}`, item_id: item, number, status, description, rules, files, note, created_at: at(number) };
+  return { id: `${item}_v${number}`, item_id: item, number, status, description, rules, files, note, created_at: at(number), set: null };
 }
 function item(id: string, kind: ItemKind, name: string, versions: ItemVersion[], extra: Partial<LibraryItem> = {}): LibraryItem {
   const approved = versions.filter((v) => v.status === 'approved').at(-1) ?? null;
@@ -22,6 +22,15 @@ function job(id: string, extra: Partial<Job>): Job {
     created_at: at(20), started_at: at(20), finished_at: at(21), ...extra,
   };
 }
+
+export const kitchenSet: SetCode = {
+  room: { width: 4, depth: 3, height: 2.6, wall_color: '#dfe3d6', floor_color: '#a98863', ceiling_color: '#f3f1ea' },
+  openings: [{ name: 'tall window', kind: 'sash_window', wall: 'right', center: 1.5, bottom: 0.8, width: 1, height: 1.5 }],
+  objects: [{ name: 'counter', shape: 'counter', at: [2, 2.7, 0], size: [3, 0.6, 0.9], color: '#efe4c8' }],
+  lights: [],
+  marks: [{ name: 'at the sink', at: [2, 2], look_at: [2, 3], pose: 'stand' }, { name: 'door', at: [0.6, 0.6], look_at: [2, 2], pose: 'stand' }],
+  cameras: [{ name: 'wide', at: [1.5, -1, 1.5], look_at: [2, 2, 1.1], lens: 28 }, { name: 'push in', at: [1, 0.4, 1.5], look_at: [2, 2.6, 1.2], lens: 35, move: { at: [1.6, 1.2, 1.5], look_at: [2, 2.6, 1.2] } }],
+};
 
 export function exported(number: number, extra: Partial<Export> = {}): Export {
   return {
@@ -157,6 +166,14 @@ export function handle(db: MockDb, method: string, url: string, body: any): Answ
       if (Object.keys(content).length) Object.assign(draftOf(entry), content);
       return ok(entry);
     }
+    case 'PUT items/:id/set': {
+      if (body.set && !body.set.cameras?.length) return fail(400, 'bad_input', 'cameras must have 1 to 12 entries, not 0.');
+      const entry = one(db.items)!;
+      draftOf(entry).set = body.set;
+      return ok(entry);
+    }
+    case 'POST items/:id/set/:sub': return c === 'preview' ? ok(picture(`set_${body.camera}`, 'other')) : ok(job('jset', { shot_id: null, take_id: null, item_id: id, type: 'set_build', agent: 'set_builder', title: 'Build set', status: 'ready' }), 201);
+    case 'POST shots/:id/staging/:sub': return ok(picture('staged', 'other'));
     case 'POST items/:id/approve': {
       const entry = one(db.items)!;
       if (!entry.latest.description) return fail(409, 'no_description', 'Add a description before approving this item.');

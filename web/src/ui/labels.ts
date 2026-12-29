@@ -25,7 +25,7 @@ export const FILE_ROLES: Record<FileRole, string> = {
 };
 
 export const CAPABILITIES: Record<Capability, string> = {
-  text: 'Text', vision: 'Vision', image: 'Image', video: 'Video', audio: 'Audio', measure: 'Measure',
+  text: 'Text', vision: 'Vision', image: 'Image', video: 'Video', audio: 'Audio', measure: 'Measure', set: 'Set',
 };
 
 /** Codes that are missing here are shown as they are. */

@@ -1,0 +1,4 @@
+*
+!*.py
+!schema.json
+!requirements.txt

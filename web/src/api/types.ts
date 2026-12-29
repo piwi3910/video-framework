@@ -8,7 +8,7 @@ export type ItemKind = 'character' | 'voice' | 'outfit' | 'jewellery' | 'prop' |
 export type FileRole = 'front' | 'side' | 'back' | 'full' | 'detail' | 'audio' | 'other';
 export interface AssetFile { id: ID; role: FileRole; name: string; mime: string; size: number; sha256: string; url: string }
 /** Approved versions never change. Editing an approved item starts a new draft. */
-export interface ItemVersion { id: ID; item_id: ID; number: number; status: 'draft' | 'approved'; description: string; rules: string[]; files: AssetFile[]; note: string; created_at: Time }
+export interface ItemVersion { id: ID; item_id: ID; number: number; status: 'draft' | 'approved'; description: string; rules: string[]; files: AssetFile[]; note: string; created_at: Time; /** only a place has one */ set: SetCode | null }
 /** parent_id links an outfit to its character, or a room to its house. */
 export interface LibraryItem { id: ID; project_id: ID; kind: ItemKind; name: string; parent_id: ID | null; latest: ItemVersion; approved: ItemVersion | null; version_count: number; used_by_shots: number; created_at: Time }
 
@@ -16,7 +16,7 @@ export interface Episode { id: ID; project_id: ID; number: number; title: string
 export interface Scene { id: ID; episode_id: ID; number: number; title: string; description: string }
 
 export interface DialogueLine { speaker_item_id: ID; line: string; manner: string }
-export interface ShotSpec { action: string; framing: string; camera: string; dialogue: DialogueLine[]; sound: string; duration_s: number }
+export interface ShotSpec { action: string; framing: string; camera: string; dialogue: DialogueLine[]; sound: string; duration_s: number; /** used while a pinned place has a set */ staging?: Staging | null }
 /** Shots pin an exact item version, so a finished episode never changes by itself. */
 export interface ShotRef { item_id: ID; version_id: ID; item_name: string; kind: ItemKind; version_number: number; outdated: boolean }
 export type ShotStatus = 'draft' | 'working' | 'needs_you' | 'approved';
@@ -46,13 +46,13 @@ export interface CheckOutput { measured: Partial<Measured>; findings: Omit<Findi
 export type JobStatus = 'waiting' | 'ready' | 'running' | 'paused' | 'succeeded' | 'failed' | 'cancelled';
 export interface Job { id: ID; project_id: ID; shot_id: ID | null; take_id: ID | null; item_id: ID | null; type: string; agent: AgentRole | null; title: string; status: JobStatus; /** higher runs first */ priority: number; run_after: Time | null; attempts: number; max_attempts: number; depends_on: ID[]; model_id: ID | null; model_name: string; pool_id: ID | null; /** 0 to 1 */ progress: number; error: string; input: unknown; output: unknown; created_at: Time; started_at: Time | null; finished_at: Time | null }
 
-export type Capability = 'text' | 'vision' | 'image' | 'video' | 'audio' | 'measure';
+export type Capability = 'text' | 'vision' | 'image' | 'video' | 'audio' | 'measure' | 'set';
 /** A place work runs. slots = how many jobs it takes at once. */
 export interface Pool { id: ID; name: string; slots: number; running: number; loaded_model_id: ID | null }
-export interface Model { id: ID; name: string; adapter: 'openai' | 'comfyui' | 'checks' | 'fake'; base_url: string; model: string; capabilities: Capability[]; pool_id: ID; options: Record<string, unknown>; enabled: boolean; /** further places the same model runs */ replicas: Replica[] }
+export interface Model { id: ID; name: string; adapter: 'openai' | 'comfyui' | 'checks' | 'sets' | 'fake'; base_url: string; model: string; capabilities: Capability[]; pool_id: ID; options: Record<string, unknown>; enabled: boolean; /** further places the same model runs */ replicas: Replica[] }
 export interface Replica { pool_id: ID; base_url: string }
 
-export type AgentRole = 'writer' | 'casting' | 'renderer' | 'reviewer' | 'rule_checker' | 'checker' | 'repair' | 'drafter' | 'chat' | 'voice';
+export type AgentRole = 'writer' | 'casting' | 'renderer' | 'reviewer' | 'rule_checker' | 'checker' | 'repair' | 'drafter' | 'chat' | 'voice' | 'set_builder' | 'set_renderer';
 export interface Agent { role: AgentRole; name: string; description: string; needs: Capability; model_id: ID | null; instructions: string; max_attempts: number }
 /** null = inherit the studio-wide setting. */
 export interface AgentOverride { role: AgentRole; model_id: ID | null; instructions: string | null }
@@ -70,3 +70,21 @@ export interface Message {
   id: ID; project_id: ID; agent: AgentRole; target: ChatTarget; target_id: ID; author: 'you' | 'agent'; text: string; marked: AssetFile | null; marks: Mark[]; changes: Change[];
   state: 'thinking' | 'done' | 'proposed' | 'applied' | 'error'; error: string; job_id: ID | null; created_at: Time;
 }
+
+/** Metres: x from the left wall to the right, y from the front wall to the back, z up. */
+export type SetPoint = [number, number, number];
+export type SetWall = 'back' | 'front' | 'left' | 'right';
+export interface SetCamera { name?: string; at: SetPoint; look_at: SetPoint; lens: number; /** where a moving camera ends */ move?: { at: SetPoint; look_at: SetPoint } }
+/** The 3D set of a place. sets/schema.json has the full format. */
+export interface SetCode {
+  room: { width: number; depth: number; height: number; wall_color: string; floor_color: string; ceiling_color: string; walls?: SetWall[]; ceiling?: boolean };
+  openings: { name: string; kind: 'window' | 'sash_window' | 'door' | 'opening'; wall: SetWall; center: number; bottom: number; width: number; height: number; color?: string }[];
+  objects: { name: string; shape: string; at: SetPoint; size: SetPoint; turn?: number; color: string; accent?: string; parts?: { shape: string; at: SetPoint; size: SetPoint; color: string }[] }[];
+  lights: { name: string; kind: 'sun' | 'lamp'; at: SetPoint; look_at?: SetPoint; color: string; strength: number }[];
+  marks: { name: string; at: [number, number]; look_at: [number, number]; pose: 'stand' | 'sit'; seat?: number }[];
+  cameras: SetCamera[];
+}
+/** facing: empty for the mark's own direction, `camera`, the item id of another actor, or a name in the set. path: marks to walk to, for motion. */
+export interface StagedActor { item_id: ID; mark: string; facing: string; height?: number; path?: string[] }
+/** camera names one of the set, or is empty with a custom_camera. motion guides the take with a clip instead of a still. */
+export interface Staging { camera: string; custom_camera?: SetCamera | null; actors: StagedActor[]; motion: boolean }

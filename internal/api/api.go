@@ -348,7 +348,7 @@ func New(s *store.Store, q *queue.Queue, p *pipeline.Pipeline, web fs.FS) http.H
 		}
 		m.ID = mid
 		if !adapter.Valid(m.Adapter) {
-			return m, domain.Bad("The adapter must be openai, comfyui or fake.")
+			return m, domain.Bad("The adapter must be openai, comfyui, checks, sets or fake.")
 		}
 		return t.SaveModel(m)
 	}
@@ -401,6 +401,7 @@ func New(s *store.Store, q *queue.Queue, p *pipeline.Pipeline, web fs.FS) http.H
 
 	a.episodeRoutes()
 	a.chatRoutes()
+	a.setRoutes()
 	a.mu.HandleFunc("GET /api/files/{id}", a.file)
 	a.mu.HandleFunc("GET /api/events", a.events)
 	a.mu.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) { reply(w, 0, nil, domain.ErrNotFound) })

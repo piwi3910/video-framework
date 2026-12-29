@@ -3,6 +3,7 @@ package adapter
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -31,6 +32,8 @@ type ChatRequest struct {
 	// CloseUp and Round only steer the practice model.
 	CloseUp bool
 	Round   int // which take of a run this is
+	// MaxTokens limits the answer. 0 is the usual 4096.
+	MaxTokens int
 }
 
 type MediaRequest struct {
@@ -41,6 +44,7 @@ type MediaRequest struct {
 	Seed          int64
 	Images        []Blob // reference pictures, in the order the prompt numbers them
 	Audio         []Blob
+	Videos        []Blob
 	Speech        *Blob  // spoken lines for the lips to follow. The clip keeps this sound
 	Says          string // for speech: what the voice sample in Audio says
 	Language      string
@@ -52,6 +56,7 @@ type Adapter interface {
 	Chat(ctx context.Context, m domain.Model, r ChatRequest) (json.RawMessage, error)
 	Media(ctx context.Context, m domain.Model, r MediaRequest, resume string, p Progress) (Blob, error)
 	Measure(ctx context.Context, m domain.Model, r MeasureRequest) (Measurement, error)
+	Set(ctx context.Context, m domain.Model, r SetRequest) (Blob, error)
 	Test(ctx context.Context, m domain.Model) (string, error)
 }
 
@@ -65,6 +70,8 @@ func For(m domain.Model) (Adapter, error) {
 		return ComfyUI{}, nil
 	case "checks":
 		return Checks{}, nil
+	case "sets":
+		return Sets{}, nil
 	case "fake":
 		return Fake{}, nil
 	}
@@ -150,7 +157,7 @@ func (OpenAI) Chat(ctx context.Context, m domain.Model, r ChatRequest) (json.Raw
 	}
 	content = append(content, map[string]any{"type": "text", "text": r.User})
 	body := map[string]any{
-		"model": m.Model, "temperature": 0, "max_tokens": 4096,
+		"model": m.Model, "temperature": 0, "max_tokens": cmp.Or(r.MaxTokens, 4096),
 		"messages":        []map[string]any{{"role": "system", "content": r.System}, {"role": "user", "content": content}},
 		"response_format": map[string]any{"type": "json_schema", "json_schema": map[string]any{"name": "answer", "strict": true, "schema": r.Schema}},
 	}

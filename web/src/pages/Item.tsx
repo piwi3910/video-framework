@@ -17,6 +17,7 @@ import { NOW, ScheduleFields, toRunOptions } from '../ui/schedule';
 import { isActive, JobChain } from './jobs';
 import { ItemCard, NewItemDialog, VersionBadge } from './Library';
 import { RulesEditor } from './RulesEditor';
+import { SetSection } from './SetSection';
 
 const nextNumber = (item: LibraryItem) => item.latest.number + 1;
 
@@ -143,7 +144,7 @@ function Files({ item }: { item: LibraryItem }) {
   // The API has no item filter for jobs, so pick this item's jobs out of the project's newest ones.
   const filter = { item_id: item.id, limit: 200 };
   const jobs = useQuery({ queryKey: keys.jobs(filter), queryFn: () => api.jobs(filter) });
-  const own = (jobs.data ?? []).filter((job) => job.item_id === item.id);
+  const own = (jobs.data ?? []).filter((job) => job.item_id === item.id && job.type !== 'set_build');
   const shown = own.filter((job, index) => isActive(job) || (index === 0 && job.status === 'failed'));
 
   const roles = [...KINDS[item.kind].roles];
@@ -248,7 +249,9 @@ function ItemPage({ id }: { id: ID }) {
   const project = useProject(projectId);
   const items = useItems(projectId);
   const [approving, setApproving] = useState(false);
-  const [dirty, setDirty] = useState(false);
+  const [textDirty, setTextDirty] = useState(false);
+  const [setDirty, setSetDirty] = useState(false);
+  const dirty = textDirty || setDirty;
   const item = query.data;
   const parent = items.data?.find((other) => other.id === item?.parent_id);
   const blocked = !item ? '' : dirty ? 'Save your changes before approving' : !item.latest.description.trim() ? 'Add a description before approving' : '';
@@ -280,7 +283,8 @@ function ItemPage({ id }: { id: ID }) {
           <>
             <VersionNotice item={data} />
             <Files item={data} />
-            <Details item={data} onDirty={setDirty} />
+            <Details item={data} onDirty={setTextDirty} />
+            {data.kind === 'place' && <SetSection item={data} onDirty={setSetDirty} />}
             <Children item={data} />
             <History item={data} />
             {approving && <ApproveDialog item={data} onClose={() => setApproving(false)} />}

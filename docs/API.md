@@ -19,6 +19,11 @@ PATCH changes only the fields sent.
 | DELETE `/items/{id}/files/{fileId}` | | LibraryItem |
 | POST `/items/{id}/approve` | | LibraryItem. 409 without a description |
 | POST `/items/{id}/generate` | role, prompt?, priority?, run_after? | Job. The casting agent makes a reference picture and adds it to the draft |
+| POST `/items/{id}/set/build` | note?, priority?, run_after? | Job. The set builder makes the 3D set of a place. With a note it changes the set that is there |
+| PUT `/items/{id}/set` | set (null removes it) | LibraryItem. 400 with the reason when the sets service refuses it. An approved item gets a new draft |
+| POST `/items/{id}/set/preview` | camera, version_id? | AssetFile, at half size. Answers when it is rendered |
+| POST `/shots/{id}/staging/preview` | staging | AssetFile, as above. The staging doesn't have to be saved |
+| GET `/projects/{id}/set-files/{name}` | | a rendered still or clip |
 | GET, POST `/projects/{id}/episodes` | title, synopsis? | Episode |
 | GET, PATCH `/episodes/{id}` | title?, synopsis? | Episode |
 | DELETE `/episodes/{id}` | | 204, with its scenes, shots, takes and exports |
@@ -93,6 +98,22 @@ It returns `{"measured": {...}, "findings": [{"code", "severity", "detail"}]}`. 
 | `F-CUT` | the picture cuts | |
 
 The adapter itself adds `F-MEDIA`, a warning, when the take is one of the practice model's stills.
+
+## Sets service
+
+The `sets` adapter talks to the service in [`sets`](../sets). Errors are `{"error"}`: 400 for a set or request with a mistake, 413 over 1 MB, 500 when Blender fails.
+
+| Request | Body | Answer |
+| --- | --- | --- |
+| GET `/health` | | `{"ok": true, "renders": [...]}` |
+| GET `/schema` | | the JSON Schema of a set, for a language model to fill |
+| POST `/check` | `set` | `{"ok": true}` |
+| POST `/still` | `set`, `camera` (a name or a camera), `width`, `height`, `actors`?, `pass`? (`color`, `depth`) | PNG. In a depth picture near is white |
+| POST `/clip` | the same with `frames` (17k+5, at most 362), without `pass` | MP4 at 24 fps, without sound |
+
+An actor is `{"name", "mark", "color", "facing"?, "height"?, "path"?}`. `facing` is `camera`, another actor, or something in the set. `path` lists the marks to walk to.
+
+A shot's `staging` is in its `spec`: `{"camera", "custom_camera"?, "actors": [{"item_id", "mark", "facing", "height"?, "path"?}], "motion"}`. It is ignored while no pinned place has a set. A run answers 400 when the staging names something that the set doesn't have, and 409 when the Set renderer has no model.
 
 ## Talking to agents
 

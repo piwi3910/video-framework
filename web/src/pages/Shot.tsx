@@ -15,6 +15,7 @@ import { DeleteMenu } from '../ui/delete';
 import { FormDialog } from '../ui/overlay';
 import { RunShotDialog } from './Episode';
 import { JobChain } from './jobs';
+import { StagingSection } from './SetSection';
 
 const staleAfterShotChange = (shot: Shot) => [keys.shot(shot.id), keys.shots(shot.scene_id)];
 
@@ -313,7 +314,9 @@ function ShotPage({ id }: { id: ID }) {
   const takes = useQuery({ queryKey: keys.takes(id), queryFn: () => api.takes(id) });
   const { episode, scene } = useShotPlace(projectId, query.data);
   const [running, setRunning] = useState(false);
-  const [dirty, setDirty] = useState(false);
+  const [specDirty, setSpecDirty] = useState(false);
+  const [stagingDirty, setStagingDirty] = useState(false);
+  const dirty = specDirty || stagingDirty;
   const shot = query.data;
   const title = shot ? shot.title || `Shot ${shot.number}` : 'Shot';
   return (
@@ -348,7 +351,10 @@ function ShotPage({ id }: { id: ID }) {
               </Load>
             </Section>
             <div className="st-columns">
-              <SpecEditor projectId={projectId} shot={data} onDirty={setDirty} />
+              <div className="st-column">
+                <SpecEditor projectId={projectId} shot={data} onDirty={setSpecDirty} />
+                <StagingSection projectId={projectId} shot={data} onDirty={setStagingDirty} />
+              </div>
               <div className="st-column">
                 <PinnedItems projectId={projectId} shot={data} />
                 <ShotJobs shot={data} />

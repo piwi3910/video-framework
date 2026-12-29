@@ -22,6 +22,14 @@ The `check` job sends the take, the script, the characters' pictures and the voi
 
 A project whose checker has no model gets no `check` job, and its takes are only reviewed.
 
+## Sets
+
+A set is JSON: a room, openings, furniture from presets and plain shapes, lights, named marks for people and named cameras. The model never writes code that runs. `sets/setcode.py` checks the JSON against `sets/schema.json` and the geometry (nothing through a wall, no camera in a cupboard), and `sets/render.py` builds it. The set belongs to an item version, so a shot that pins the version keeps its set.
+
+A shot with a `staging`, whose pinned place has a set, gets a `set_render` job before the render. Its picture goes to the video model as the last reference picture. The prompt says that only the layout and the camera angle count, and that the plain surfaces and mannequins are stand-ins. With `motion` the job makes a clip of the same size and number of frames as the take, which goes in as `<Video 1>` instead.
+
+Stills use Cycles with real light, and clips use Workbench, which is flat but over 50 times faster. Rendered files are named after a hash of the request, in `projects/<slug>/sets`. They can be deleted at any time while no take is working.
+
 ## Export
 
 One `export` job (plain code, ffmpeg) turns the approved takes of an episode into one video, hard cuts only.
@@ -41,11 +49,16 @@ A job is `waiting` until its dependencies succeed, then `ready`. The scheduler s
 
 ## Adapters
 
-`openai` (vLLM and similar), `comfyui` (workflow file plus bindings, see `workflows/`), `checks` (the measuring service), `fake` (no GPU, for tests and trying the GUI).
+`openai` (vLLM and similar), `comfyui` (workflow file plus bindings, see `workflows/`), `checks` (the measuring service), `sets` (the Blender service), `fake` (no GPU, for tests and trying the GUI).
 
 ## Known limits
 
 There is no login, so the server listens on 127.0.0.1 unless told otherwise.
+
+Sets:
+
+- The reference clip has not been tried on a real ComfyUI server yet, so `motion` is off unless a shot asks for it.
+- Previews don't go through the queue. The service renders one thing at a time, so they wait for a running clip.
 
 Checks:
 

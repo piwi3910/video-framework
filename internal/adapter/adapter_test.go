@@ -137,7 +137,7 @@ func TestWorkflowFollowsARecordedVoice(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	g, err := w.build(MediaRequest{Kind: "video", Frames: 124}, nil, nil, "line.wav", "x")
+	g, err := w.build(MediaRequest{Kind: "video", Frames: 124}, nil, "line.wav", "x")
 	if err != nil {
 		t.Fatal(err)
 	}
