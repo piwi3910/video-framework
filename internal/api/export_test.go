@@ -252,6 +252,7 @@ func TestCancelAndRestartAnExport(t *testing.T) {
 	short := colour(t, "red", "320x192", 24, 1, 0.5)
 	root := t.TempDir()
 	e := start(t, root)
+	do[any](e, "PATCH", "/agents/upscaler", M{"model_id": nil}, 200) // the export would wait for it
 	s := e.story()
 	ep := s.scene.EpisodeID
 	e.approve(e.take(s.shot.ID, long).ID)
