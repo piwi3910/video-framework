@@ -44,3 +44,13 @@ func TestNewerPicturesGoFirst(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestForgottenClothesComeAlong(t *testing.T) {
+	v := &domain.ItemVersion{}
+	of := func(s string) *string { return &s }
+	items := []domain.LibraryItem{{ID: "wren", Kind: domain.KindCharacter}, {ID: "coat", Kind: domain.KindOutfit, ParentID: of("wren"), Approved: v},
+		{ID: "soren", Kind: domain.KindCharacter}, {ID: "a", Kind: domain.KindOutfit, ParentID: of("soren"), Approved: v}, {ID: "b", Kind: domain.KindOutfit, ParentID: of("soren"), Approved: v}}
+	if got := strings.Join(withClothes([]string{"wren", "soren"}, items), " "); got != "wren soren coat" {
+		t.Fatal(got) // two outfits are the writer's choice
+	}
+}

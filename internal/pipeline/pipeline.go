@@ -1268,6 +1268,7 @@ func (p *Pipeline) write(ctx context.Context, r queue.Run) (res queue.Result, er
 				c := spec.Cuts[0]
 				spec.Action, spec.Framing, spec.Camera, spec.DurationS, spec.Cuts = c.Action, c.Framing, c.Camera, max(c.Seconds, 4), nil
 			}
+			ids = withClothes(ids, items)
 			title := x.Title
 			if strings.TrimSpace(title) == "" {
 				title = "Untitled shot"

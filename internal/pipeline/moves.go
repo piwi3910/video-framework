@@ -50,6 +50,9 @@ func moveList() string {
 	var b strings.Builder
 	b.WriteString("Camera moves that work on this video model. Use one only where it says something, at most one in three cuts, and keep its wording; put the right person or thing in it:\n")
 	for _, m := range Moves {
+		if m.Group == "Quiet" {
+			continue // the normal case, and its wording is for a whole shot
+		}
 		fmt.Fprintf(&b, "- %s (%s; at least %g s): %s.", m.Name, strings.ToLower(m.Use), m.Seconds, m.Camera)
 		if m.Action != "" {
 			fmt.Fprintf(&b, " Action: %s.", m.Action)

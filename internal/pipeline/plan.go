@@ -378,7 +378,8 @@ const writeRules = `Write shots. A shot is one clip of 6 to 14 seconds that the 
 - An important action gets a cut of its own, close on the hands or the object.
 - Each cut shows something new: another person, object, side or moment. To come closer to the same thing, let the camera push in within the cut.
 - framing: size and angle, the lens, and where the person is in the picture, such as "Close-up at eye level, 85 mm lens, background out of focus, she is on the left and looks right". Keep people on their own side of the picture during a scene.
-- camera: one movement or none, in plain words, such as "The camera pushes in toward her face". Leave out how far and how fast. Holding still, or slightly handheld, is the normal case.
+- camera: one movement or none, in plain words, such as "The camera pushes in toward her face". Leave out how far and how fast. "The camera holds still" or "The camera is slightly handheld" is the normal case.
+- items: every person, place and thing that can be seen, and what each person wears.
 - action: one thing that is finished within the cut. Describe bodies, not feelings: a jaw tightens, shoulders drop, fingers close around a cup. Say only what is there, never what is missing. In the last cut, say in what position it ends.
 - Magic and other effects are physical: say where the light starts, what it touches, how it moves dust, hair, cloth or flames, and what the person does because of it. One effect in a cut.
 - Never have three people in one cut.
@@ -456,3 +457,23 @@ func sceneSeconds(text string) float64 {
 }
 
 var errNoShots = errors.New("the writer sent no shots")
+
+// withClothes adds what a person wears when the writer forgot it, if there is only one possibility.
+// Without it the clothes change from shot to shot.
+func withClothes(ids []string, items []domain.LibraryItem) []string {
+	for _, who := range items {
+		if who.Kind != domain.KindCharacter || !slices.Contains(ids, who.ID) {
+			continue
+		}
+		own := []string{}
+		for _, x := range items {
+			if x.Kind == domain.KindOutfit && x.ParentID != nil && *x.ParentID == who.ID && x.Approved != nil {
+				own = append(own, x.ID)
+			}
+		}
+		if len(own) == 1 && !slices.Contains(ids, own[0]) {
+			ids = append(ids, own[0])
+		}
+	}
+	return ids
+}
