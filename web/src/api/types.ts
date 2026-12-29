@@ -20,14 +20,14 @@ export interface ShotSpec { action: string; framing: string; camera: string; dia
 /** Shots pin an exact item version, so a finished episode never changes by itself. */
 export interface ShotRef { item_id: ID; version_id: ID; item_name: string; kind: ItemKind; version_number: number; outdated: boolean }
 export type ShotStatus = 'draft' | 'working' | 'needs_you' | 'approved';
-export interface Shot { id: ID; scene_id: ID; number: number; title: string; spec: ShotSpec; refs: ShotRef[]; status: ShotStatus; approved_take_id: ID | null; latest_take: Take | null; take_count: number }
+export interface Shot { id: ID; scene_id: ID; episode_id: ID; number: number; title: string; spec: ShotSpec; refs: ShotRef[]; status: ShotStatus; approved_take_id: ID | null; latest_take: Take | null; take_count: number }
 
 export interface Finding { code: string; severity: 'fail' | 'warn'; detail: string; source: string }
 export type TakeStatus = 'generating' | 'reviewing' | 'passed' | 'rejected' | 'approved' | 'error';
 export interface Take { id: ID; shot_id: ID; number: number; status: TakeStatus; prompt: string; seed: number; change: string; media: AssetFile | null; findings: Finding[]; created_at: Time }
 
 export type JobStatus = 'waiting' | 'ready' | 'running' | 'paused' | 'succeeded' | 'failed' | 'cancelled';
-export interface Job { id: ID; project_id: ID; shot_id: ID | null; take_id: ID | null; item_id: ID | null; type: string; agent: AgentRole | null; title: string; status: JobStatus; priority: number; run_after: Time | null; attempts: number; max_attempts: number; depends_on: ID[]; model_id: ID | null; model_name: string; pool_id: ID | null; progress: number; error: string; input: unknown; output: unknown; created_at: Time; started_at: Time | null; finished_at: Time | null }
+export interface Job { id: ID; project_id: ID; shot_id: ID | null; take_id: ID | null; item_id: ID | null; type: string; agent: AgentRole | null; title: string; status: JobStatus; /** higher runs first */ priority: number; run_after: Time | null; attempts: number; max_attempts: number; depends_on: ID[]; model_id: ID | null; model_name: string; pool_id: ID | null; /** 0 to 1 */ progress: number; error: string; input: unknown; output: unknown; created_at: Time; started_at: Time | null; finished_at: Time | null }
 
 export type Capability = 'text' | 'vision' | 'image' | 'video' | 'audio';
 /** A place work runs. slots = how many jobs it takes at once. */

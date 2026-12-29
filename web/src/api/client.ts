@@ -1,0 +1,142 @@
+import type * as T from './types';
+
+/** An error whose message can be shown to the user as it is. */
+export class ApiRequestError extends Error {
+  readonly status: number;
+  readonly code: string;
+  constructor(status: number, code: string, message: string) {
+    super(message);
+    this.name = 'ApiRequestError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
+function isApiError(value: unknown): value is T.ApiError {
+  const error = (value as T.ApiError | null)?.error;
+  return typeof error === 'object' && error !== null && typeof error.message === 'string' && error.message !== '';
+}
+
+async function request<R>(method: string, path: string, body?: unknown): Promise<R> {
+  const init: RequestInit = { method, headers: { Accept: 'application/json' } };
+  if (body instanceof FormData) init.body = body;
+  else if (body !== undefined) {
+    init.body = JSON.stringify(body);
+    init.headers = { Accept: 'application/json', 'Content-Type': 'application/json' };
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(`/api${path}`, init);
+  } catch {
+    throw new ApiRequestError(0, 'network', 'The studio server did not answer. Check that it is running, then try again.');
+  }
+
+  const text = await response.text();
+  let data: unknown;
+  let parsed = true;
+  try {
+    data = text === '' ? undefined : JSON.parse(text);
+  } catch {
+    parsed = false;
+  }
+  if (!response.ok) {
+    if (parsed && isApiError(data)) throw new ApiRequestError(response.status, data.error.code, data.error.message);
+    throw new ApiRequestError(
+      response.status,
+      'unknown',
+      `The studio server answered with status ${response.status} and no explanation. Check that it is running, then try again.`,
+    );
+  }
+  if (!parsed) {
+    throw new ApiRequestError(response.status, 'bad_response', 'The studio server sent an answer that is not JSON. Check that /api points to it.');
+  }
+  return data as R;
+}
+
+const get = <R>(path: string) => request<R>('GET', path);
+const post = <R>(path: string, body: unknown = {}) => request<R>('POST', path, body);
+const patch = <R>(path: string, body: unknown) => request<R>('PATCH', path, body);
+const put = <R>(path: string, body: unknown) => request<R>('PUT', path, body);
+const del = <R = void>(path: string) => request<R>('DELETE', path);
+
+export type ProjectInput = Partial<Pick<T.Project, 'name' | 'description' | 'style' | 'aspect' | 'language'>>;
+export interface ItemInput { kind: T.ItemKind; name: string; parent_id?: T.ID | null; description?: string; rules?: string[] }
+export type ItemPatch = Partial<Omit<ItemInput, 'kind'>> & { note?: string };
+export interface RunOptions { priority?: number; run_after?: T.Time | null }
+export interface ShotInput { title?: string; spec?: T.ShotSpec; item_ids?: T.ID[] }
+export type ModelInput = Omit<T.Model, 'id'>;
+export type PoolInput = Pick<T.Pool, 'name' | 'slots'>;
+export interface JobFilter { project_id?: T.ID; shot_id?: T.ID; item_id?: T.ID; status?: T.JobStatus; limit?: number }
+export type JobAction = 'pause' | 'resume' | 'cancel' | 'retry';
+export interface ModelTest { ok: boolean; detail: string; ms: number }
+
+function query(filter: JobFilter) {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(filter)) if (value !== undefined && value !== '') params.set(key, String(value));
+  const text = params.toString();
+  return text ? `?${text}` : '';
+}
+
+export const api = {
+  projects: () => get<T.Project[]>('/projects'),
+  project: (id: T.ID) => get<T.Project>(`/projects/${id}`),
+  createProject: (body: ProjectInput) => post<T.Project>('/projects', body),
+  updateProject: (id: T.ID, body: ProjectInput) => patch<T.Project>(`/projects/${id}`, body),
+
+  items: (projectId: T.ID) => get<T.LibraryItem[]>(`/projects/${projectId}/items`),
+  createItem: (projectId: T.ID, body: ItemInput) => post<T.LibraryItem>(`/projects/${projectId}/items`, body),
+  item: (id: T.ID) => get<T.LibraryItem>(`/items/${id}`),
+  updateItem: (id: T.ID, body: ItemPatch) => patch<T.LibraryItem>(`/items/${id}`, body),
+  itemVersions: (id: T.ID) => get<T.ItemVersion[]>(`/items/${id}/versions`),
+  uploadFile: (id: T.ID, role: T.FileRole, file: File) => {
+    const form = new FormData();
+    form.append('role', role);
+    form.append('file', file);
+    return post<T.LibraryItem>(`/items/${id}/files`, form);
+  },
+  deleteFile: (id: T.ID, fileId: T.ID) => del<T.LibraryItem>(`/items/${id}/files/${fileId}`),
+  approveItem: (id: T.ID) => post<T.LibraryItem>(`/items/${id}/approve`),
+  generatePicture: (id: T.ID, body: { role: T.FileRole; prompt?: string } & RunOptions) => post<T.Job>(`/items/${id}/generate`, body),
+
+  episodes: (projectId: T.ID) => get<T.Episode[]>(`/projects/${projectId}/episodes`),
+  createEpisode: (projectId: T.ID, body: { title: string; synopsis?: string }) => post<T.Episode>(`/projects/${projectId}/episodes`, body),
+  updateEpisode: (id: T.ID, body: { title?: string; synopsis?: string }) => patch<T.Episode>(`/episodes/${id}`, body),
+  scenes: (episodeId: T.ID) => get<T.Scene[]>(`/episodes/${episodeId}/scenes`),
+  createScene: (episodeId: T.ID, body: { title: string; description?: string }) => post<T.Scene>(`/episodes/${episodeId}/scenes`, body),
+  updateScene: (id: T.ID, body: { title?: string; description?: string }) => patch<T.Scene>(`/scenes/${id}`, body),
+  writeScene: (id: T.ID, body: { brief: string; shots?: number } & RunOptions) => post<T.Job>(`/scenes/${id}/write`, body),
+  runScene: (id: T.ID, body: RunOptions) => post<T.Job[]>(`/scenes/${id}/run`, body),
+
+  shots: (sceneId: T.ID) => get<T.Shot[]>(`/scenes/${sceneId}/shots`),
+  createShot: (sceneId: T.ID, body: ShotInput & { title: string }) => post<T.Shot>(`/scenes/${sceneId}/shots`, body),
+  shot: (id: T.ID) => get<T.Shot>(`/shots/${id}`),
+  updateShot: (id: T.ID, body: ShotInput) => patch<T.Shot>(`/shots/${id}`, body),
+  updateRefs: (id: T.ID) => post<T.Shot>(`/shots/${id}/update-refs`),
+  runShot: (id: T.ID, body: RunOptions) => post<T.Job[]>(`/shots/${id}/run`, body),
+  takes: (shotId: T.ID) => get<T.Take[]>(`/shots/${shotId}/takes`),
+  approveTake: (id: T.ID) => post<T.Shot>(`/takes/${id}/approve`),
+  rejectTake: (id: T.ID, reason: string) => post<T.Job[]>(`/takes/${id}/reject`, { reason }),
+
+  jobs: (filter: JobFilter) => get<T.Job[]>(`/jobs${query(filter)}`),
+  job: (id: T.ID) => get<T.Job>(`/jobs/${id}`),
+  updateJob: (id: T.ID, body: RunOptions) => patch<T.Job>(`/jobs/${id}`, body),
+  jobAction: (id: T.ID, action: JobAction) => post<T.Job>(`/jobs/${id}/${action}`),
+  queue: () => get<T.QueueState>('/queue'),
+  setQueuePaused: (paused: boolean) => post<T.QueueState>(paused ? '/queue/pause' : '/queue/resume'),
+
+  pools: () => get<T.Pool[]>('/pools'),
+  createPool: (body: PoolInput) => post<T.Pool>('/pools', body),
+  updatePool: (id: T.ID, body: Partial<PoolInput>) => patch<T.Pool>(`/pools/${id}`, body),
+  deletePool: (id: T.ID) => del(`/pools/${id}`),
+  models: () => get<T.Model[]>('/models'),
+  createModel: (body: ModelInput) => post<T.Model>('/models', body),
+  updateModel: (id: T.ID, body: Partial<ModelInput>) => patch<T.Model>(`/models/${id}`, body),
+  deleteModel: (id: T.ID) => del(`/models/${id}`),
+  testModel: (id: T.ID) => post<ModelTest>(`/models/${id}/test`),
+  agents: () => get<T.Agent[]>('/agents'),
+  updateAgent: (role: T.AgentRole, body: Partial<Pick<T.Agent, 'model_id' | 'instructions' | 'max_attempts'>>) => patch<T.Agent>(`/agents/${role}`, body),
+  projectAgents: (projectId: T.ID) => get<T.AgentOverride[]>(`/projects/${projectId}/agents`),
+  setProjectAgent: (projectId: T.ID, role: T.AgentRole, body: Pick<T.AgentOverride, 'model_id' | 'instructions'>) =>
+    put<T.AgentOverride>(`/projects/${projectId}/agents/${role}`, body),
+};

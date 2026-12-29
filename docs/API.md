@@ -23,14 +23,14 @@ PATCH changes only the fields sent.
 | GET, PATCH `/scenes/{id}` | title?, description? | Scene |
 | POST `/scenes/{id}/write` | brief, shots?, priority?, run_after? | Job. The writer adds draft shots |
 | GET, POST `/scenes/{id}/shots` | title, spec?, item_ids? | Shot |
-| GET, PATCH `/shots/{id}` | title?, spec?, item_ids? | Shot. `item_ids` pins each item's approved version |
+| GET, PATCH `/shots/{id}` | title?, spec?, item_ids? | Shot. Items new to the shot are pinned at their approved version; the others keep the version they have. 409 while the shot is working |
 | POST `/shots/{id}/update-refs` | | Shot, re-pinned to the newest approved versions |
 | POST `/shots/{id}/run` | priority?, run_after? | Job[]. 409 while the shot is working |
 | POST `/scenes/{id}/run` | priority?, run_after? | Job[] for every draft or needs_you shot |
 | GET `/shots/{id}/takes` | | Take[], newest first |
-| POST `/takes/{id}/approve` | | Shot |
+| POST `/takes/{id}/approve` | | Shot. 409 while the shot is working, as for reject |
 | POST `/takes/{id}/reject` | reason | Job[]. Starts a new take that changes one thing |
-| GET `/jobs?project_id=&shot_id=&status=&limit=` | | Job[], newest first |
+| GET `/jobs?project_id=&shot_id=&item_id=&status=&limit=` | | Job[], newest first |
 | GET `/jobs/{id}` | | Job |
 | PATCH `/jobs/{id}` | priority?, run_after? | Job. Only while waiting, ready or paused |
 | POST `/jobs/{id}/{pause,resume,cancel,retry}` | | Job. Cancel also cancels the jobs that depend on it |

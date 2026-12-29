@@ -49,15 +49,15 @@ func (t *T) Job(id string) (domain.Job, error) {
 }
 
 type JobFilter struct {
-	ProjectID, ShotID, Status string
-	Limit                     int
+	ProjectID, ShotID, ItemID, Status string
+	Limit                             int
 }
 
 func (t *T) Jobs(f JobFilter) ([]domain.Job, error) {
 	if f.Limit <= 0 || f.Limit > 1000 {
 		f.Limit = 200
 	}
-	js, err := all(t, scanJob, `SELECT `+jobCols+` FROM jobs WHERE (?1='' OR project_id=?1) AND (?2='' OR shot_id=?2) AND (?3='' OR status=?3) ORDER BY seq DESC LIMIT ?4`, f.ProjectID, f.ShotID, f.Status, f.Limit)
+	js, err := all(t, scanJob, `SELECT `+jobCols+` FROM jobs WHERE (?1='' OR project_id=?1) AND (?2='' OR shot_id=?2) AND (?3='' OR status=?3) AND (?5='' OR item_id=?5) ORDER BY seq DESC LIMIT ?4`, f.ProjectID, f.ShotID, f.Status, f.Limit, f.ItemID)
 	if err != nil {
 		return nil, err
 	}

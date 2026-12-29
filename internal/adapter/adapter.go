@@ -28,7 +28,9 @@ type ChatRequest struct {
 	User   string
 	Images []Blob
 	Schema map[string]any // the answer must be JSON that matches this
-	Round  int            // which take of a run this is; only the practice model uses it
+	// CloseUp and Round only steer the practice model.
+	CloseUp bool
+	Round   int // which take of a run this is
 }
 
 type MediaRequest struct {

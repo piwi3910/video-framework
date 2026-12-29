@@ -108,7 +108,7 @@ func (t *T) Shots(sceneID string) ([]domain.Shot, error) {
 func (t *T) Shot(id string) (s domain.Shot, err error) {
 	var spec string
 	var appr sql.NullString
-	if err = t.one(`SELECT id, scene_id, number, title, spec, status, approved_take_id FROM shots WHERE id=?`, []any{id}, &s.ID, &s.SceneID, &s.Number, &s.Title, &spec, &s.Status, &appr); err != nil {
+	if err = t.one(`SELECT id, scene_id, (SELECT episode_id FROM scenes WHERE scenes.id=shots.scene_id), number, title, spec, status, approved_take_id FROM shots WHERE id=?`, []any{id}, &s.ID, &s.SceneID, &s.EpisodeID, &s.Number, &s.Title, &spec, &s.Status, &appr); err != nil {
 		return
 	}
 	s.ApprovedTakeID = ptr(appr)
@@ -167,7 +167,7 @@ func (t *T) CreateShot(sceneID, title string, spec domain.ShotSpec, itemIDs []st
 	if err = t.exec(`INSERT INTO shots(id, scene_id, number, title, spec, status) SELECT ?, ?, COALESCE(MAX(number),0)+1, ?, ?, 'draft' FROM shots WHERE scene_id=?`, id, sceneID, title, toJSON(spec), sceneID); err != nil {
 		return
 	}
-	if err = t.pin(p.ID, id, itemIDs); err != nil {
+	if err = t.pin(p.ID, id, itemIDs, true); err != nil {
 		return
 	}
 	if err = t.checkSpeakers(id, spec); err != nil {
@@ -177,7 +177,20 @@ func (t *T) CreateShot(sceneID, title string, spec domain.ShotSpec, itemIDs []st
 	return t.Shot(id)
 }
 
-func (t *T) pin(projectID, shotID string, itemIDs []string) error {
+// pin links items to a shot. An item that is already there keeps its version unless newest is set:
+// only the user decides when a shot moves to a newer version.
+func (t *T) pin(projectID, shotID string, itemIDs []string, newest bool) error {
+	have := map[string]string{}
+	if !newest {
+		type kv struct{ item, version string }
+		old, err := all(t, func(sc func(...any) error) (x kv, err error) { return x, sc(&x.item, &x.version) }, `SELECT item_id, version_id FROM shot_refs WHERE shot_id=?`, shotID)
+		if err != nil {
+			return err
+		}
+		for _, x := range old {
+			have[x.item] = x.version
+		}
+	}
 	if err := t.exec(`DELETE FROM shot_refs WHERE shot_id=?`, shotID); err != nil {
 		return err
 	}
@@ -194,7 +207,11 @@ func (t *T) pin(projectID, shotID string, itemIDs []string) error {
 		if i.Approved == nil {
 			return domain.Bad("Approve %s in the library before you use it in a shot.", i.Name)
 		}
-		if err := t.exec(`INSERT INTO shot_refs(shot_id, item_id, version_id, pos) VALUES(?,?,?,?)`, shotID, id, i.Approved.ID, n); err != nil {
+		v := i.Approved.ID
+		if have[id] != "" {
+			v = have[id]
+		}
+		if err := t.exec(`INSERT INTO shot_refs(shot_id, item_id, version_id, pos) VALUES(?,?,?,?)`, shotID, id, v, n); err != nil {
 			return err
 		}
 	}
@@ -218,6 +235,7 @@ type ShotPatch struct {
 	Title   *string          `json:"title"`
 	Spec    *domain.ShotSpec `json:"spec"`
 	ItemIDs *[]string        `json:"item_ids"`
+	Newest  bool             `json:"-"` // also move the items it already has to their newest approved version
 }
 
 func (t *T) UpdateShot(id string, p ShotPatch) (domain.Shot, error) {
@@ -248,7 +266,7 @@ func (t *T) UpdateShot(id string, p ShotPatch) (domain.Shot, error) {
 		return s, err
 	}
 	if p.ItemIDs != nil {
-		if err := t.pin(proj.ID, id, *p.ItemIDs); err != nil {
+		if err := t.pin(proj.ID, id, *p.ItemIDs, p.Newest); err != nil {
 			return s, err
 		}
 	}

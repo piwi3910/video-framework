@@ -121,6 +121,7 @@ const (
 type Shot struct {
 	ID             string    `json:"id"`
 	SceneID        string    `json:"scene_id"`
+	EpisodeID      string    `json:"episode_id"`
 	Number         int       `json:"number"`
 	Title          string    `json:"title"`
 	Spec           ShotSpec  `json:"spec"`

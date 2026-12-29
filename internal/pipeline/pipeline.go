@@ -7,6 +7,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
+	"image/draw"
+	_ "image/jpeg"
+	"image/png"
+	"maps"
 	"math/rand/v2"
 	"os"
 	"os/exec"
@@ -387,8 +392,8 @@ func (p *Pipeline) render(ctx context.Context, r queue.Run) (res queue.Result, e
 	}}, nil
 }
 
-// frames returns stills from the take, two per second.
-func (p *Pipeline) frames(ctx context.Context, f domain.AssetFile) ([]adapter.Blob, error) {
+// frames returns stills from the take, two per second and at most width pixels wide.
+func (p *Pipeline) frames(ctx context.Context, f domain.AssetFile, width int) ([]adapter.Blob, error) {
 	if strings.HasPrefix(f.Mime, "image/") { // the practice model makes a still
 		return p.blobs([]domain.AssetFile{f})
 	}
@@ -397,7 +402,7 @@ func (p *Pipeline) frames(ctx context.Context, f domain.AssetFile) ([]adapter.Bl
 		return nil, err
 	}
 	defer os.RemoveAll(dir)
-	c := exec.CommandContext(ctx, "ffmpeg", "-v", "error", "-nostdin", "-protocol_whitelist", "file", "-i", p.S.Abs(f), "-vf", "fps=2,scale='min(896,iw)':-2", "-q:v", "3", filepath.Join(dir, "%03d.jpg"))
+	c := exec.CommandContext(ctx, "ffmpeg", "-v", "error", "-nostdin", "-protocol_whitelist", "file", "-i", p.S.Abs(f), "-vf", fmt.Sprintf("fps=2,scale='min(%d,iw)':-2", width), "-q:v", "2", filepath.Join(dir, "%03d.jpg"))
 	if out, err := c.CombinedOutput(); err != nil {
 		return nil, fmt.Errorf("take frames from the video: %w: %.300s", err, out)
 	}
@@ -417,6 +422,13 @@ func (p *Pipeline) frames(ctx context.Context, f domain.AssetFile) ([]adapter.Bl
 	return out, nil
 }
 
+const (
+	reviewWidth  = 896
+	maxCloseUps  = 6
+	closeUpAsk   = "This is an enlarged part of a film frame. Inspect it the way a prop master would. Say what you actually see, then whether everything in it is correctly formed. An object whose outline melts, merges into its neighbour or can't be named is not correctly formed. Ordinary wear, folds, blur from movement and things cut off by the edge are fine."
+	reviewPrompt = "Describe these frames. Under malformed, list only things that are built wrong, with the frame number and a box [x1, y1, x2, y2] on a 0 to 1000 scale. Under sudden_changes, list only things that appear, vanish or change shape without a cause. Speaking, changing expression and ordinary movement don't belong there."
+)
+
 type Review struct {
 	PeopleCount   int    `json:"people_count"`
 	People        []any  `json:"people"`
@@ -426,9 +438,43 @@ type Review struct {
 	SuddenChanges []spot `json:"sudden_changes"`
 }
 type spot struct {
-	What    string `json:"what"`
-	Where   string `json:"where"`
+	What    string    `json:"what"`
+	Where   string    `json:"where"`
+	Problem string    `json:"problem"`
+	Frame   int       `json:"frame,omitempty"`
+	Box     []float64 `json:"box,omitempty"`
+	CloseUp *closeUp  `json:"close_up,omitempty"`
+}
+type closeUp struct {
+	Seen    string `json:"seen"`
+	Correct bool   `json:"correctly_formed"`
 	Problem string `json:"problem"`
+}
+
+// cropBox cuts a box (0 to 1000 scale) out of a picture, with a margin so the object keeps its surroundings.
+func cropBox(b adapter.Blob, box []float64) (adapter.Blob, error) {
+	img, _, err := image.Decode(bytes.NewReader(b.Data))
+	if err != nil {
+		return b, err
+	}
+	if len(box) != 4 || box[2] <= box[0] || box[3] <= box[1] {
+		return b, errors.New("not a box")
+	}
+	w, h := float64(img.Bounds().Dx()), float64(img.Bounds().Dy())
+	x1, y1, x2, y2 := box[0]*w/1000, box[1]*h/1000, box[2]*w/1000, box[3]*h/1000
+	const least = 224 // smaller cuts show the viewer too little
+	mx, my := max((x2-x1)*0.25, (least-(x2-x1))/2), max((y2-y1)*0.25, (least-(y2-y1))/2)
+	r := image.Rect(int(x1-mx), int(y1-my), int(x2+mx), int(y2+my)).Intersect(img.Bounds())
+	if r.Empty() {
+		return b, errors.New("the box is outside the picture")
+	}
+	cut := image.NewRGBA(image.Rect(0, 0, r.Dx(), r.Dy()))
+	draw.Draw(cut, cut.Bounds(), img, r.Min, draw.Src)
+	var out bytes.Buffer
+	if err := png.Encode(&out, cut); err != nil {
+		return b, err
+	}
+	return adapter.Blob{Mime: "image/png", Data: out.Bytes()}, nil
 }
 
 func (p *Pipeline) review(ctx context.Context, r queue.Run) (res queue.Result, err error) {
@@ -436,17 +482,45 @@ func (p *Pipeline) review(ctx context.Context, r queue.Run) (res queue.Result, e
 	if err != nil {
 		return
 	}
-	fr, err := p.frames(ctx, *l.take.Media)
+	fr, err := p.frames(ctx, *l.take.Media, reviewWidth)
 	if err != nil {
 		return
 	}
 	s := typ("string")
-	sp := arr(obj(map[string]any{"what": s, "where": s, "problem": s}))
+	spotted := map[string]any{"what": s, "where": s, "problem": s}
+	bad := maps.Clone(spotted)
+	bad["frame"], bad["box"] = typ("integer"), arr(typ("number"))
 	// The reviewer isn't told what was asked for: that would invite it to see it.
-	x, err := chat[Review](ctx, l, adapter.ChatRequest{Images: fr, User: "Describe these frames.", Schema: obj(map[string]any{
+	x, err := chat[Review](ctx, l, adapter.ChatRequest{Images: fr, User: reviewPrompt, Schema: obj(map[string]any{
 		"people_count": typ("integer"), "people": arr(obj(map[string]any{"position": s, "visible_part": s, "clothes": s})),
-		"clothes": s, "readable_text": arr(s), "malformed": sp, "sudden_changes": sp})})
-	return queue.Result{Output: x}, err
+		"clothes": s, "readable_text": arr(s), "malformed": arr(obj(bad)), "sudden_changes": arr(obj(spotted))})})
+	if err != nil || len(x.Malformed) == 0 {
+		return queue.Result{Output: x}, err
+	}
+	// Whole frames gave false alarms in our tests and close-ups didn't, so each defect gets a second look.
+	// The close-up question doesn't mention the claim.
+	big, err := p.frames(ctx, *l.take.Media, 1<<14)
+	if err != nil {
+		return
+	}
+	for i := range x.Malformed {
+		m := &x.Malformed[i]
+		if i >= maxCloseUps || m.Frame < 1 || m.Frame > len(big) {
+			continue
+		}
+		cut, err := cropBox(big[m.Frame-1], m.Box)
+		if err != nil {
+			continue // without a usable place the claim stays unconfirmed, and only warns
+		}
+		cl := l
+		cl.agent.Instructions = closeUpAsk
+		c, err := chat[closeUp](ctx, cl, adapter.ChatRequest{Images: []adapter.Blob{cut}, User: "Inspect this picture.", CloseUp: true, Schema: obj(map[string]any{"seen": s, "correctly_formed": typ("boolean"), "problem": s})})
+		if err != nil {
+			return res, err
+		}
+		m.CloseUp = &c
+	}
+	return queue.Result{Output: x}, nil
 }
 
 type RuleCheck struct {
@@ -475,7 +549,7 @@ func (p *Pipeline) rules(ctx context.Context, r queue.Run) (res queue.Result, er
 	if len(out.Rules) == 0 {
 		return queue.Result{Output: out}, nil
 	}
-	fr, err := p.frames(ctx, *l.take.Media)
+	fr, err := p.frames(ctx, *l.take.Media, reviewWidth)
 	if err != nil {
 		return
 	}
@@ -508,7 +582,11 @@ func Judge(people int, v Review, rl ruleOutput) []domain.Finding {
 		add("R-PEOPLE", domain.SeverityFail, "reviewer", "The shot has %d people, and the reviewer saw %d.", people, v.PeopleCount)
 	}
 	for _, m := range v.Malformed {
-		add("R-MALFORMED", domain.SeverityFail, "reviewer", "%s (%s): %s", m.What, m.Where, m.Problem)
+		if m.CloseUp != nil && !m.CloseUp.Correct {
+			add("R-MALFORMED", domain.SeverityFail, "reviewer", "%s (%s): %s", m.What, m.Where, m.CloseUp.Problem)
+		} else {
+			add("R-MALFORMED", domain.SeverityWarn, "reviewer", "%s (%s): %s A close-up did not confirm it.", m.What, m.Where, sentence(m.Problem))
+		}
 	}
 	for _, m := range v.SuddenChanges { // real cuts in the action land here too, so this only warns
 		add("R-CHANGE", domain.SeverityWarn, "reviewer", "%s (%s): %s", m.What, m.Where, m.Problem)

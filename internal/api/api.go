@@ -266,7 +266,7 @@ func New(s *store.Store, q *queue.Queue, p *pipeline.Pipeline, web fs.FS) http.H
 		for _, f := range x.Refs {
 			ids = append(ids, f.ItemID)
 		}
-		return t.UpdateShot(x.ID, store.ShotPatch{ItemIDs: &ids})
+		return t.UpdateShot(x.ID, store.ShotPatch{ItemIDs: &ids, Newest: true})
 	})
 	handle(a, "POST /api/shots/{id}/run", made, func(t *store.T, r R) ([]domain.Job, error) {
 		var w pipeline.When
@@ -290,7 +290,7 @@ func New(s *store.Store, q *queue.Queue, p *pipeline.Pipeline, web fs.FS) http.H
 	handle(a, "GET /api/jobs", ok, func(t *store.T, r R) ([]domain.Job, error) {
 		v := r.URL.Query()
 		n, _ := strconv.Atoi(v.Get("limit"))
-		return t.Jobs(store.JobFilter{ProjectID: v.Get("project_id"), ShotID: v.Get("shot_id"), Status: v.Get("status"), Limit: n})
+		return t.Jobs(store.JobFilter{ProjectID: v.Get("project_id"), ShotID: v.Get("shot_id"), ItemID: v.Get("item_id"), Status: v.Get("status"), Limit: n})
 	})
 	handle(a, "GET /api/jobs/{id}", ok, func(t *store.T, r R) (domain.Job, error) { return t.Job(id(r)) })
 	handle(a, "PATCH /api/jobs/{id}", ok, func(t *store.T, r R) (x domain.Job, err error) {

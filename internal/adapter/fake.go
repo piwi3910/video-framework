@@ -61,9 +61,14 @@ func (f Fake) Chat(ctx context.Context, m domain.Model, r ChatRequest) (json.Raw
 		}
 		out = map[string]any{"shots": []any{shot("Arrival", "She opens the door and steps inside.", "Wide shot at eye level", ""), shot("The line", "She stops and looks up.", "Close-up at eye level", "I told you I would come back.")}}
 	case domain.RoleReviewer:
+		if r.CloseUp {
+			ok, _ := m.Options["false_alarm"].(bool)
+			out = map[string]any{"seen": "a hand", "correctly_formed": ok, "problem": "six fingers"}
+			break
+		}
 		bad := []any{}
 		if v, _ := m.Options["fail_first_take"].(bool); v && r.Round == 1 {
-			bad = append(bad, map[string]any{"what": "left hand", "where": "lower right", "problem": "six fingers"})
+			bad = append(bad, map[string]any{"what": "left hand", "where": "lower right", "problem": "six fingers", "frame": 1, "box": []int{600, 600, 800, 800}})
 		}
 		n := 1
 		if v, ok := m.Options["people"].(float64); ok {

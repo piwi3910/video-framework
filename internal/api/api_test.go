@@ -161,6 +161,18 @@ func TestFailedReviewIsRepairedThenWaitsForAPerson(t *testing.T) {
 	}
 }
 
+func TestAFalseAlarmDoesNotCostARender(t *testing.T) {
+	e := start(t, t.TempDir())
+	e.practice(M{"fail_first_take": true, "false_alarm": true})
+	s := e.story()
+	do[[]domain.Job](e, "POST", "/shots/"+s.shot.ID+"/run", M{}, 201)
+	eventually(t, "the shot needs you", func() bool { return e.shot(s.shot.ID).Status == domain.ShotNeedsYou })
+	tk := e.takes(s.shot.ID)
+	if len(tk) != 1 || tk[0].Status != domain.TakePassed || !slices.ContainsFunc(tk[0].Findings, func(f domain.Finding) bool { return f.Code == "R-MALFORMED" && f.Severity == domain.SeverityWarn }) {
+		t.Fatalf("takes: %+v", tk)
+	}
+}
+
 func TestThreeTakesAtMost(t *testing.T) {
 	e := start(t, t.TempDir())
 	e.practice(M{"people": 2}) // the reviewer always sees one person too many
@@ -205,6 +217,9 @@ func TestLibraryVersions(t *testing.T) {
 	sh := e.shot(s.shot.ID)
 	if sh.Refs[0].VersionNumber != 1 || !sh.Refs[0].Outdated {
 		t.Fatalf("the shot must keep version 1 and say it is outdated: %+v", sh.Refs)
+	}
+	if sh = do[domain.Shot](e, "PATCH", "/shots/"+sh.ID, M{"item_ids": []string{s.character.ID}}, 200); sh.Refs[0].VersionNumber != 1 {
+		t.Fatal("saving a shot moved it to a newer version")
 	}
 	if sh = do[domain.Shot](e, "POST", "/shots/"+sh.ID+"/update-refs", nil, 200); sh.Refs[0].VersionNumber != 2 || sh.Refs[0].Outdated {
 		t.Fatalf("refs: %+v", sh.Refs)

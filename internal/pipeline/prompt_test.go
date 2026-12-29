@@ -1,10 +1,14 @@
 package pipeline
 
 import (
+	"bytes"
 	"fmt"
+	"image"
+	"image/png"
 	"strings"
 	"testing"
 
+	"github.com/piwi3910/video-framework/internal/adapter"
 	"github.com/piwi3910/video-framework/internal/domain"
 )
 
@@ -122,12 +126,34 @@ func TestFixChangesOneFieldOrTheSeed(t *testing.T) {
 
 func TestJudge(t *testing.T) {
 	r := ruleOutput{Rules: []string{"V: jacket ends at the waist", "V: hair is dark"}, Checks: []RuleCheck{{1, "a long coat", "no"}, {2, "", "cannot_tell"}}}
-	f := Judge(1, Review{PeopleCount: 2, SuddenChanges: []spot{{What: "tears"}}}, r)
+	f := Judge(1, Review{PeopleCount: 2, SuddenChanges: []spot{{What: "tears"}}, Malformed: []spot{{What: "buttons", CloseUp: &closeUp{Correct: true}}, {What: "watch", CloseUp: &closeUp{}}, {What: "cup"}}}, r)
 	got := ""
 	for _, x := range f {
 		got += x.Code + ":" + x.Severity + " "
 	}
-	if got != "R-PEOPLE:fail R-CHANGE:warn L-RULE:fail " {
+	if got != "R-PEOPLE:fail R-MALFORMED:warn R-MALFORMED:fail R-MALFORMED:warn R-CHANGE:warn L-RULE:fail " {
 		t.Fatal(got)
+	}
+}
+
+func TestCropBox(t *testing.T) {
+	var b bytes.Buffer
+	png.Encode(&b, image.NewRGBA(image.Rect(0, 0, 1344, 768)))
+	in := adapter.Blob{Mime: "image/png", Data: b.Bytes()}
+	size := func(box ...float64) string {
+		c, err := cropBox(in, box)
+		if err != nil {
+			return "error"
+		}
+		i, _, _ := image.DecodeConfig(bytes.NewReader(c.Data))
+		return fmt.Sprintf("%dx%d", i.Width, i.Height)
+	}
+	for _, x := range []struct {
+		box  []float64
+		want string
+	}{{[]float64{500, 500, 510, 510}, "224x224"}, {[]float64{0, 0, 1000, 1000}, "1344x768"}, {[]float64{9, 9}, "error"}, {[]float64{5, 5, 2, 2}, "error"}, {[]float64{5000, 5000, 6000, 6000}, "error"}} {
+		if got := size(x.box...); got != x.want {
+			t.Errorf("%v: got %s, want %s", x.box, got, x.want)
+		}
 	}
 }
