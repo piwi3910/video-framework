@@ -30,18 +30,19 @@ func film(t *testing.T) *httptest.Server {
 	}
 	video, _ := os.ReadFile(p)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		id := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
+		path := strings.TrimPrefix(r.URL.Path, "/api") // ComfyUI serves both
+		id := path[strings.LastIndex(path, "/")+1:]
 		js := func(v any) { json.NewEncoder(w).Encode(v) }
 		switch {
-		case strings.HasPrefix(r.URL.Path, "/object_info/"):
+		case strings.HasPrefix(path, "/object_info/"):
 			js(M{id: M{"input": M{"required": M{}}}})
-		case r.URL.Path == "/upload/image":
+		case path == "/upload/image":
 			js(M{"name": "x.png"})
-		case r.URL.Path == "/prompt":
+		case path == "/prompt":
 			js(M{"prompt_id": "r1"})
-		case strings.HasPrefix(r.URL.Path, "/history/"):
+		case strings.HasPrefix(path, "/history/"):
 			js(M{id: M{"status": M{"status_str": "success"}, "outputs": M{"16": M{"images": []M{{"filename": "a.mp4", "subfolder": "", "type": "output"}}, "animated": []bool{true}}}}})
-		case r.URL.Path == "/view":
+		case path == "/view":
 			w.Write(video)
 		default:
 			w.WriteHeader(404)
