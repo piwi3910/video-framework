@@ -313,7 +313,7 @@ func (d *desk) schema() json.RawMessage {
 		ops = append(ops, op("library", field{"item", item}, field{"value", s}))
 	}
 	ops = append(ops, op("instructions", field{"value", s}))
-	b, err := json.Marshal(inOrder{{"reply", s}, {"changes", map[string]any{"type": "array", "maxItems": 12, "items": map[string]any{"anyOf": ops}}}})
+	b, err := json.Marshal(inOrder{{"reply", s}, {"todo", map[string]any{"type": "array", "maxItems": 12, "items": s}}, {"changes", map[string]any{"type": "array", "maxItems": 12, "items": map[string]any{"anyOf": ops}}}})
 	if err != nil {
 		panic(err) // only plain values go in
 	}
@@ -328,10 +328,11 @@ const chatGuide = `Changes you can propose. The user sees each one and decides.
 - library: a new description for a library item. Use it when the fault is in the item itself, because a shot copies how its items look: a coat that is too long, a prop that is missing a detail. Changing the framing only hides such a fault.
 - instructions: a lasting instruction for you in this whole project. Only when the user asks for something from now on.
 In descriptions say what is visible, never what is absent. Return an empty list when nothing has to change. When a prop has to stay the same between shots, describe it in the same words in each of them.
-Write the reply first: what you see or think, then what you change. The changes must do what the reply says.`
+Write the reply first: what you see or think, then what you change. Then list in "todo" each separate change in a few words, with its shot or item. Then write one change for every entry in "todo", in the same order.`
 
 type said struct {
-	Reply   string `json:"reply"`
+	Reply   string   `json:"reply"`
+	Todo    []string `json:"todo"`
 	Changes []struct {
 		Op      string   `json:"op"`
 		Shot    string   `json:"shot"`
@@ -369,6 +370,7 @@ func specText(s domain.ShotSpec, names map[string]string) string {
 // changes turns the model's labels into real things, and drops what doesn't exist or changes nothing.
 func (d *desk) changes(x said, instructions string) []domain.Change {
 	out := []domain.Change{}
+	seen := map[string]bool{}
 	for _, c := range x.Changes {
 		s, shot := d.shots[c.Shot]
 		if !shot && slices.Contains([]string{"edit_shot", "duration", "lines", "items", "new_take", "remove_shot", "move_shot"}, c.Op) {
@@ -483,7 +485,10 @@ func (d *desk) changes(x said, instructions string) []domain.Change {
 		if strings.TrimSpace(n.After) == "" || n.After == n.Before {
 			continue
 		}
-		out = append(out, n)
+		if key := n.Op + n.Label + n.After; !seen[key] {
+			seen[key] = true
+			out = append(out, n)
+		}
 	}
 	return out
 }
@@ -590,6 +595,14 @@ func (p *Pipeline) chat(ctx context.Context, r queue.Run) (res queue.Result, err
 	x, err := chat[said](ctx, l, adapter.ChatRequest{User: q.String(), Images: pics, Schema: d.schema()})
 	if err != nil {
 		return
+	}
+	if n := len(x.Changes); n < len(x.Todo) { // small models announce changes and then forget to write them
+		q.WriteString("\nYou answered: " + x.Reply + "\nThese changes are still missing. Write one change for each, and nothing else:\n- " + strings.Join(x.Todo[n:], "\n- ") + "\n")
+		more, err := chat[said](ctx, l, adapter.ChatRequest{User: q.String(), Images: pics, Schema: d.schema()})
+		if err != nil {
+			return res, err
+		}
+		x.Changes = append(x.Changes, more.Changes...)
 	}
 	cs := d.changes(x, self.Instructions)
 	return queue.Result{Output: x, Apply: func(t *store.T) error {
