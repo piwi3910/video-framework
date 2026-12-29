@@ -50,17 +50,22 @@ func (f Fake) Chat(ctx context.Context, m domain.Model, r ChatRequest) (json.Raw
 	var out any
 	switch r.Role {
 	case domain.RoleWriter:
+		if strings.HasPrefix(r.User, "The idea was: ") {
+			out = map[string]any{"viewer_understands": "A coat came back.", "weakest_moment": "none", "notes": []any{}}
+			break
+		}
 		if strings.Contains(r.User, "\nThe idea: ") {
 			var secs float64 = 60
 			if m := aboutLine.FindStringSubmatch(r.User); m != nil {
 				fmt.Sscan(m[1], &secs)
 			}
-			out = map[string]any{"title": "The Return", "logline": "Mara finds her brother's coat on her own chair.", "hook": "Mara runs up the stairs with a coat over her arm", "ending": "Somebody knocks from inside the cupboard",
+			out = map[string]any{"what_really_happened": "Her brother left ten years ago with their mother's savings, and Mara told everybody that he had died.", "what_each_person_wants": "Mara wants nobody to find out that she lied. Her brother wants his name back.",
+				"turning_points": []string{"The coat is his.", "It is still wet.", "He was in the flat a minute ago."}, "title": "The Return", "logline": "Mara finds her brother's coat on her own chair.", "hook": "Mara runs up the stairs with a coat over her arm", "ending": "Somebody knocks from inside the cupboard",
 				"characters": []any{map[string]any{"name": "Mara", "look": "a woman of 34 with a narrow face, short copper hair and a small gap between her front teeth", "clothes": "a grey wool jumper, black trousers, white trainers", "voice": "a woman of 34, clear and quick, slightly hoarse"}},
-				"places":     []any{map[string]any{"name": "Attic room", "look": "a low attic room of three by four metres, white boards, one round window on the left, an iron bed and a red chair"}},
+				"places":     []any{map[string]any{"name": "Attic room", "look": "a low attic room of three by four metres, white boards, one round window on the left, an iron bed and a red chair"}, map[string]any{"name": "Hallway", "look": "a narrow hallway with brown floorboards, one bare lamp, a tall white cupboard and a green front door"}},
 				"props":      []any{map[string]any{"name": "Old coat", "look": "a long brown coat with one missing button"}},
-				"scenes": []any{map[string]any{"title": "The chair", "place": "Attic room", "characters": []string{"Mara"}, "what_happens": "She finds the coat.", "what_changes": "She knows that he is back.", "seconds": secs / 2},
-					map[string]any{"title": "The knock", "place": "Attic room", "characters": []string{"Mara"}, "what_happens": "She hears a knock.", "what_changes": "She isn't alone.", "seconds": secs / 2}}}
+				"scenes": []any{map[string]any{"title": "The chair", "place": "Attic room", "characters": []string{"Mara"}, "what_happens": "She finds her dead brother's coat on her own chair. It is wet from the rain. She looks for the hole in the lining that only the two of them know, and it is there.", "what_changes": "She knows that he is back.", "seconds": secs / 2},
+					map[string]any{"title": "The knock", "place": "Hallway", "characters": []string{"Mara"}, "what_happens": "She calls the police and says that somebody broke in. They ask who. She says that she does not know him. Somebody knocks from inside the cupboard, three times, the way her brother always did.", "what_changes": "She isn't alone.", "seconds": secs / 2}}}
 			break
 		}
 		items, who := []string{}, ""

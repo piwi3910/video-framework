@@ -55,10 +55,13 @@ func (p *Pipeline) Plan(t *store.T, episodeID, idea string, seconds float64, w W
 }
 
 type outline struct {
-	Title      string `json:"title"`
-	Logline    string `json:"logline"`
-	Hook       string `json:"hook"`
-	Ending     string `json:"ending"`
+	Secret     string   `json:"what_really_happened"`
+	Wants      string   `json:"what_each_person_wants"`
+	Turns      []string `json:"turning_points"`
+	Title      string   `json:"title"`
+	Logline    string   `json:"logline"`
+	Hook       string   `json:"hook"`
+	Ending     string   `json:"ending"`
 	Characters []struct {
 		Name    string `json:"name"`
 		Look    string `json:"look"`
@@ -83,6 +86,10 @@ type thing struct {
 
 const planRules = `You plan one episode of a short drama that is watched upright on a phone.
 - The hook is the first picture: somebody already moving, with something at stake that shows without words. Never a still object, never people greeting each other.
+- First decide what really happened before the story starts, and what each person wants and hides. It has to be concrete: a debt, a letter, a child, a lie about one evening. "Something" and "the past" are not answers.
+- turning_points: 3 to 5 moments in which the viewer learns something new that turns the story, each in one sentence with the actual fact. One of them turns around who is in the right.
+- A scene is one place and one time. People who go on talking in the same room are still in the same scene, so an episode of a minute has 1 to 3 scenes.
+- what_happens tells the story: who says, hides or finds out what, in order. Which way somebody walks is not story.
 - Every scene changes something between the people in it. Cut small talk, travel and explanations.
 - The ending is a picture or a sentence that opens a question.
 - Few people and few places: 1 to 3 characters who matter, 1 or 2 places for a minute. At most two people are in the picture together.
@@ -91,6 +98,7 @@ const planRules = `You plan one episode of a short drama that is watched upright
 - clothes: every piece with its colour and cut, the same for the whole episode.
 - voice: sex, age, pitch, pace and texture, such as "a woman of 40, low and dry, slow, with a slight rasp".
 - props: only objects that somebody handles and that matter to the story.
+- Names in normal writing, such as "Mara", not in capitals.
 - Use what the library already has, by its exact name, and don't describe it again under a new name.`
 
 func (o outline) problems(seconds float64, have map[string]string) (out []string) {
@@ -136,12 +144,24 @@ func (o outline) problems(seconds float64, have map[string]string) (out []string
 	if strings.TrimSpace(o.Hook) == "" || strings.TrimSpace(o.Ending) == "" {
 		add("The hook and the ending are both needed.")
 	}
+	if len(o.Turns) < 3 {
+		add("There are %d turning points. Give 3 to 5.", len(o.Turns))
+	}
+	if len(strings.Fields(o.Secret)) < 12 || len(strings.Fields(o.Wants)) < 12 {
+		add("Say in full sentences what really happened, and what each person wants.")
+	}
 	total := 0.0
 	if len(o.Scenes) == 0 {
 		add("There are no scenes.")
 	}
 	for i, s := range o.Scenes {
 		total += s.Seconds
+		if i > 0 && key(s.Place) == key(o.Scenes[i-1].Place) && strings.EqualFold(strings.Join(s.Characters, "|"), strings.Join(o.Scenes[i-1].Characters, "|")) {
+			add("Scenes %d and %d are in the same place with the same people. Join them into one longer scene.", i, i+1)
+		}
+		if len(strings.Fields(s.Happens)) < int(s.Seconds) {
+			add("Scene %d lasts %.0f seconds and is told in %d words. Tell what they say, hide and find out.", i+1, s.Seconds, len(strings.Fields(s.Happens)))
+		}
 		if !where[key(s.Place)] {
 			add("Scene %d plays in %q, which is not among the places.", i+1, s.Place)
 		}
@@ -209,7 +229,7 @@ func (p *Pipeline) plan(ctx context.Context, r queue.Run) (res queue.Result, err
 
 	s, list := typ("string"), func(of any) map[string]any { return arr(of) }
 	look := inOrder{{"name", s}, {"look", s}}
-	schema := inOrder{{"title", s}, {"logline", s}, {"hook", s}, {"ending", s},
+	schema := inOrder{{"what_really_happened", s}, {"what_each_person_wants", s}, {"turning_points", list(s)}, {"title", s}, {"logline", s}, {"hook", s}, {"ending", s},
 		{"characters", list(inOrder{{"name", s}, {"look", s}, {"clothes", s}, {"voice", s}})}, {"places", list(look)}, {"props", list(look)},
 		{"scenes", list(inOrder{{"title", s}, {"place", s}, {"characters", list(s)}, {"what_happens", s}, {"what_changes", s}, {"seconds", typ("number")}})}}
 	var o outline
@@ -228,8 +248,37 @@ func (p *Pipeline) plan(ctx context.Context, r queue.Run) (res queue.Result, err
 		was, _ := json.Marshal(o)
 		ask = fmt.Sprintf("%s\nYour last outline:\n%s\n\nCorrect only this and send the whole outline again:\n- %s\n", q.String(), was, strings.Join(bad, "\n- "))
 	}
-	out := map[string]any{"tries": tries, "outline": o}
+	// A second reader finds what counting can't. Its notes get one round, and a version with new mistakes is not used.
+	notes, err := p.editorial(ctx, l, in, o)
+	if err != nil {
+		return
+	}
+	if len(notes) > 0 {
+		was, _ := json.Marshal(o)
+		better, err := chat[outline](ctx, l, adapter.ChatRequest{Schema: schema, MaxTokens: 6000,
+			User: fmt.Sprintf("%s\nYour outline:\n%s\n\nThe script editor says:\n- %s\n\nImprove the outline with these notes and send the whole outline again.\n", q.String(), was, strings.Join(notes, "\n- "))})
+		if err != nil {
+			return res, err
+		}
+		if len(better.problems(in.Seconds, have)) == 0 {
+			o = better
+		}
+	}
+	out := map[string]any{"tries": tries, "outline": o, "editor": notes}
 	return queue.Result{Output: out, Apply: func(t *store.T) error { return p.applyPlan(t, e, o, out) }}, nil
+}
+
+// editorial reads an outline the way a viewer would who can leave at any second.
+func (p *Pipeline) editorial(ctx context.Context, l loaded, in planInput, o outline) ([]string, error) {
+	b, _ := json.Marshal(o)
+	l.agent.Instructions = "You are a script editor for short dramas on phones. You are strict and concrete, and you never praise."
+	s := typ("string")
+	x, err := chat[struct {
+		Notes []string `json:"notes"`
+	}](ctx, l, adapter.ChatRequest{MaxTokens: 2500, Schema: inOrder{
+		{"viewer_understands", s}, {"weakest_moment", s}, {"notes", map[string]any{"type": "array", "items": s, "maxItems": 5}}},
+		User: fmt.Sprintf("The idea was: %s\n\nThe outline of the episode:\n%s\n\nWrite what a viewer understands who only sees and hears the scenes, and where they would swipe away. Then give up to 5 notes that say exactly what to change. Look at this: is the hook a person in motion with something at stake? Is every turning point really told in a scene, with the fact itself? Does each scene end differently from how it began? Is the ending a question that makes people want the next episode? Can everything be shown with everyday actions?", in.Idea, b)})
+	return x.Notes, err
 }
 
 // applyPlan makes the scenes and the drafts in the library, and has pictures made of what is new.
@@ -292,7 +341,7 @@ func (p *Pipeline) applyPlan(t *store.T, e domain.Episode, o outline, out map[st
 		}
 	}
 	for i, s := range o.Scenes {
-		text := fmt.Sprintf("Place: %s. Characters: %s. About %.0f seconds.\n%s\nWhat changes: %s", s.Place, strings.Join(s.Characters, ", "), s.Seconds, s.Happens, s.Turn)
+		text := fmt.Sprintf("Place: %s. Characters: %s. About %.0f seconds.\n%s\nWhat changes: %s\nWhat really happened: %s\\nWhat they want: %s", s.Place, strings.Join(s.Characters, ", "), s.Seconds, s.Happens, s.Turn, o.Secret, o.Wants)
 		if i == 0 {
 			text += "\nThe episode opens with: " + o.Hook
 		}

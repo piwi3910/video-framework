@@ -10,7 +10,7 @@ func TestTheOutlineIsChecked(t *testing.T) {
 	var o outline
 	json.Unmarshal([]byte(`{"hook":"","ending":"x","characters":[{"name":"Ann","look":"a woman"}],"places":[{"name":"Bar","look":"small"}],"scenes":[{"title":"a","place":"Pub","characters":["Bob"],"seconds":5}]}`), &o)
 	got := strings.Join(o.problems(60, map[string]string{}), "\n")
-	for _, want := range []string{"Ann needs a full look", "Bar needs a fuller look", "hook and the ending", `"Pub", which is not among`, `"Bob", who is not among`, "needs at least 8", "last 5 seconds together"} {
+	for _, want := range []string{"0 turning points", "what really happened", "Ann needs a full look", "Bar needs a fuller look", "hook and the ending", `"Pub", which is not among`, `"Bob", who is not among`, "needs at least 8", "last 5 seconds together"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("%q is missing in:\n%s", want, got)
 		}
