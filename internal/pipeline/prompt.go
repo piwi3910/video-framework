@@ -184,6 +184,12 @@ func BuildPrompt(p domain.Project, spec domain.ShotSpec, refs []RefItem) (out Pr
 		}
 	}
 	var defs, keep []string
+	room := 0 // the first place
+	for _, r := range visual {
+		if r.Item.Kind == domain.KindPlace && room == 0 {
+			room = subject[r.Item.ID]
+		}
+	}
 	style := noStop(p.Style)
 	for i, r := range visual {
 		desc := noStop(r.Version.Description)
@@ -220,6 +226,9 @@ func BuildPrompt(p domain.Project, spec domain.ShotSpec, refs []RefItem) (out Pr
 			k := "shape, colours and details all retained"
 			if r.Item.Kind == domain.KindCharacter {
 				k = "face, hairstyle and clothing all retained"
+			}
+			if room > 0 && r.Item.Kind != domain.KindPlace { // or the wall of the studio photo turns up in close-ups
+				k += fmt.Sprintf("; the plain background of the picture is not used, everything happens in <Subject %d>", room)
 			}
 			keep = append(keep, fmt.Sprintf("<Subject %d> (image): fully_preserved — %s.", s, k))
 		}

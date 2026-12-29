@@ -31,3 +31,8 @@ Read: minimax-h3.com, buzzy.now, fal.ai and mage.space. They agree with the six 
 - Each cut shows something new. A camera move is said in plain words: shotsmith measured that "small" does nothing, and that "large" and "fast" spoil the move. The last cut says in what position it ends.
 - Magic is written as something physical.
 - Next to take over: the tested camera moves of loopforge0/shotsmith as a list to pick from, and shisa84/ComfyUI-H3LookSheets, which makes front and back views of a person from one photo of the face and one of the clothes.
+
+## From our own first story
+
+- The plain wall of reference photos turned up in close-ups. Now the prompt says that it isn't used and where everything happens, and each cut names what is behind the person and where the light comes from.
+- The writer's second look at a defect knows the props. Without that it threw away good takes with a thin wand.

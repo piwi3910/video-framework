@@ -377,13 +377,14 @@ const writeRules = `Write shots. A shot is one clip of 6 to 14 seconds that the 
 - After a wide cut comes a close one. Two cuts in a row never have the same framing.
 - An important action gets a cut of its own, close on the hands or the object.
 - Each cut shows something new: another person, object, side or moment. To come closer to the same thing, let the camera push in within the cut.
-- framing: size and angle, the lens, and where the person is in the picture, such as "Close-up at eye level, 85 mm lens, background out of focus, she is on the left and looks right". Keep people on their own side of the picture during a scene.
+- framing: size and angle, the lens, what is behind the person and where the light comes from, and where the person is in the picture, such as "Close-up at eye level, 85 mm lens, the dark stone wall out of focus behind her, candlelight from below, she is on the left and looks right". Keep people on their own side of the picture during a scene.
 - camera: one movement or none, in plain words, such as "The camera pushes in toward her face". Leave out how far and how fast. "The camera holds still" or "The camera is slightly handheld" is the normal case.
 - items: every person, place and thing that can be seen, and what each person wears.
 - action: one thing that is finished within the cut. Describe bodies, not feelings: a jaw tightens, shoulders drop, fingers close around a cup. Say only what is there, never what is missing. In the last cut, say in what position it ends.
 - Magic and other effects are physical: say where the light starts, what it touches, how it moves dust, hair, cloth or flames, and what the person does because of it. One effect in a cut.
 - Never have three people in one cut.
 - Lines are short, one breath each, and sound like that person. Leave half unsaid. After two or three lines somebody does something.
+- Somebody who doesn't speak in a cut has closed lips.
 - manner: how it is said, with what lies under it.
 - sound: what is heard besides voices, in the order in which it happens.`
 
