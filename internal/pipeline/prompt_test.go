@@ -126,13 +126,31 @@ func TestFixChangesOneFieldOrTheSeed(t *testing.T) {
 
 func TestJudge(t *testing.T) {
 	r := ruleOutput{Rules: []string{"V: jacket ends at the waist", "V: hair is dark"}, Checks: []RuleCheck{{1, "a long coat", "no"}, {2, "", "cannot_tell"}}}
-	f := Judge(1, Review{PeopleCount: 2, SuddenChanges: []spot{{What: "tears"}}, Malformed: []spot{{What: "buttons", CloseUp: &closeUp{Correct: true}}, {What: "watch", CloseUp: &closeUp{}}, {What: "cup"}, {What: "cup"}}}, r)
+	f := Judge(1, Review{PeopleCount: 2, SuddenChanges: []spot{{What: "tears"}}, Malformed: []spot{{What: "buttons", CloseUp: &closeUp{Correct: true}}, {What: "watch", CloseUp: &closeUp{}}, {What: "cup"}, {What: "cup"}}}, r, adapter.Measurement{Findings: []domain.Finding{{Code: "F-TAIL", Severity: "warn", Detail: "100% late"}}})
 	got := ""
 	for _, x := range f {
 		got += x.Code + ":" + x.Severity + " "
 	}
-	if got != "R-PEOPLE:fail R-MALFORMED:warn R-MALFORMED:fail R-MALFORMED:warn R-CHANGE:warn L-RULE:fail " {
+	if got != "R-PEOPLE:fail R-MALFORMED:warn R-MALFORMED:fail R-MALFORMED:warn R-CHANGE:warn L-RULE:fail F-TAIL:warn " {
 		t.Fatal(got)
+	}
+}
+
+func TestOnlyLuck(t *testing.T) {
+	f := func(cs ...string) (out []domain.Finding) {
+		for _, c := range cs {
+			code, sev, _ := strings.Cut(c, ":")
+			out = append(out, domain.Finding{Code: code, Severity: sev})
+		}
+		return
+	}
+	for _, x := range []struct {
+		in   []domain.Finding
+		want bool
+	}{{f("F-WORDS:fail", "F-VOICE:fail", "R-CHANGE:warn"), true}, {f("F-FREEZE:fail"), true}, {f("F-WORDS:fail", "F-FACE:fail"), false}, {f("F-WORDS:fail", "YOU:fail"), false}, {f("F-VOICE:warn"), false}, {nil, false}} {
+		if onlyLuck(x.in) != x.want {
+			t.Errorf("%v: want %v", x.in, x.want)
+		}
 	}
 }
 

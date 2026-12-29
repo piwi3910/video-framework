@@ -338,6 +338,10 @@ func (ComfyUI) Chat(context.Context, domain.Model, ChatRequest) (json.RawMessage
 	return nil, ErrUnsupported
 }
 
+func (ComfyUI) Measure(context.Context, domain.Model, MeasureRequest) (Measurement, error) {
+	return Measurement{}, ErrUnsupported
+}
+
 func (ComfyUI) Test(ctx context.Context, m domain.Model) (string, error) {
 	w, err := loadWorkflow(m.Model)
 	if err != nil {

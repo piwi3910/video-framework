@@ -99,7 +99,7 @@ func (t *T) SaveModel(m domain.Model) (domain.Model, error) {
 		return m, domain.Bad("A model needs a name.")
 	}
 	if len(m.Capabilities) == 0 {
-		return m, domain.Bad("Say what the model can do: text, vision, image, video or audio.")
+		return m, domain.Bad("Say what the model can do: text, vision, image, video, audio or measure.")
 	}
 	for _, c := range m.Capabilities {
 		if !slices.Contains(domain.Capabilities, c) {
@@ -190,11 +190,13 @@ var AgentDefaults = map[string]domain.Agent{
 		Instructions: "Describe only what is visible in these frames of one film shot. Count every person, including anyone partly visible, blurred or seen from behind at the edge. Look at hands, faces, clothes, clocks, watches and text for anything malformed. Compare the frames in order and report anything that appears, vanishes or changes shape."},
 	domain.RoleRuleChecker: {Name: "Rule checker", Needs: domain.CapVision, MaxAttempts: 3, Description: "Checks a take against the rules of the library items it uses.",
 		Instructions: "For each statement, say whether the frames show it: yes, no or cannot_tell. Say what you see before you answer. If the relevant part is out of frame or unclear, answer cannot_tell."},
+	domain.RoleChecker: {Name: "Checker", Needs: domain.CapMeasure, MaxAttempts: 2, Description: "Measures faces, spoken words, voices, freezes, black frames and cuts. It takes no instructions. Without a model, takes are not measured.",
+		Instructions: ""},
 	domain.RoleRepair: {Name: "Repair", Needs: domain.CapText, MaxAttempts: 2, Description: "Chooses the one change to make for the next take.",
 		Instructions: "A take was rejected. Choose the single change most likely to fix the most serious finding. Change exactly one field. State what should be visible and never what should be absent. If the wording is already clear, change only the seed."},
 }
 
-var AgentOrder = []string{domain.RoleWriter, domain.RoleCasting, domain.RoleRenderer, domain.RoleReviewer, domain.RoleRuleChecker, domain.RoleRepair}
+var AgentOrder = []string{domain.RoleWriter, domain.RoleCasting, domain.RoleRenderer, domain.RoleReviewer, domain.RoleRuleChecker, domain.RoleChecker, domain.RoleRepair}
 
 func (t *T) Agent(role string) (domain.Agent, error) {
 	a, ok := AgentDefaults[role]

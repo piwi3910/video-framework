@@ -48,6 +48,7 @@ type Progress func(fraction float64, externalID string)
 type Adapter interface {
 	Chat(ctx context.Context, m domain.Model, r ChatRequest) (json.RawMessage, error)
 	Media(ctx context.Context, m domain.Model, r MediaRequest, resume string, p Progress) (Blob, error)
+	Measure(ctx context.Context, m domain.Model, r MeasureRequest) (Measurement, error)
 	Test(ctx context.Context, m domain.Model) (string, error)
 }
 
@@ -59,6 +60,8 @@ func For(m domain.Model) (Adapter, error) {
 		return OpenAI{}, nil
 	case "comfyui":
 		return ComfyUI{}, nil
+	case "checks":
+		return Checks{}, nil
 	case "fake":
 		return Fake{}, nil
 	}
@@ -188,6 +191,10 @@ func extractJSON(s string) (json.RawMessage, error) {
 
 func (OpenAI) Media(context.Context, domain.Model, MediaRequest, string, Progress) (Blob, error) {
 	return Blob{}, ErrUnsupported
+}
+
+func (OpenAI) Measure(context.Context, domain.Model, MeasureRequest) (Measurement, error) {
+	return Measurement{}, ErrUnsupported
 }
 
 func (OpenAI) Test(ctx context.Context, m domain.Model) (string, error) {
