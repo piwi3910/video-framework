@@ -59,7 +59,7 @@ A job is `waiting` until its dependencies succeed, then `ready`. The scheduler s
 
 ## Known limits
 
-There is no login, so the server listens on 127.0.0.1 unless told otherwise.
+There is no login, so the server listens on 127.0.0.1 unless told otherwise. A card that stops answering is taken out of use and its job moves to another one; nothing restarts the machine by itself.
 
 Sets:
 

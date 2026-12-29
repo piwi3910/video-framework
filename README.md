@@ -14,6 +14,14 @@ It starts with a practice model that needs no GPU, so you can try everything fir
 
 There is no login. The server listens on 127.0.0.1 only; put your own access control in front before you change `-addr`.
 
+## From an idea to a post
+
+1. Make a project and an episode, and choose **Plan from an idea**. The writer makes an outline with a secret and turning points, a script editor criticises it, and the library gets drafts of people, clothes, voices, places and props with first pictures.
+2. Look at the drafts in the library. **Make sheet** adds the missing views, **Make voice** another voice. Approve what you like.
+3. **Write shots** in each scene. A shot is one clip with several cuts. Change them by hand, pick a camera move, or tell an agent in the panel on the right what you want.
+4. **Run episode** as storyboard, then as draft, and at last as final. Ask for several takes when you want a choice. Approve one take of every shot.
+5. **Compose** music, **Export** the episode, and make its **Posting kit**: titles, texts, hashtags and covers.
+
 ## Use real models
 
 Under **Agents and models**:
@@ -26,12 +34,16 @@ Under **Agents and models**:
 | --- | --- | --- |
 | Renderer | `comfyui`, model `h3-full` (20 steps with the Realism People add-on, best), or `h3-reference-video` (8 steps, quicker) | MiniMax H3, Radeon AI PRO R9700 |
 | Casting | `comfyui`, model `h3-image` | MiniMax H3 Image, same card |
-| Composer | `comfyui`, model `ace-music`, capability Music | ACE Music v1 Flash. Not yet run on a real server |
+| Draft renderer | `comfyui`, model `h3-draft` (8 steps, small) | Same card |
+| Sound | `comfyui`, model `h3-foley` | Same card. Makes the sound from the finished picture |
+| Composer | `comfyui`, model `ace-music`, capability Music | ACE Music v1 Flash, same card |
+| Voice | `openai`, Qwen3-TTS Base in vLLM-Omni | DGX Spark |
+| Voice designer | `openai`, Qwen3-TTS VoiceDesign in vLLM-Omni | DGX Spark |
 | Checker | `checks`, the service in `checks/` | CPU, about 5 s for a 5 s take on 2 cores |
 | Set renderer | `sets`, the service in `sets/` | Blender 5.3.1 on 2 CPU cores: about 25 s for a full still, 30 s for a 5 s clip |
-| Writer, Reviewer, Rule checker, Repair | `openai`, any vLLM server; vision for the two checkers | Qwen3.6-35B |
+| Writer, Reviewer, Rule checker, Repair, Chat, Set builder | `openai`, any vLLM server; vision for all but the writer and repair | Qwen4-35B-A3B FP8, DGX Spark |
 
-The base URL of an `openai` model includes `/v1`. To switch off a Qwen model's thinking, set its options to `{"request": {"chat_template_kwargs": {"enable_thinking": false}}}`.
+The base URL of an `openai` model includes `/v1`. To switch off the thinking of Qwen 4, set its options to `{"request": {"reasoning_effort": "none"}}`; for Qwen 3 it is `{"request": {"chat_template_kwargs": {"enable_thinking": false}}}`.
 
 ### Measure every take
 
@@ -111,3 +123,5 @@ cd sets
 pip install -r requirements-dev.txt
 pytest
 ```
+
+Backups: start the server with `-backup` and a folder on another disk. See [BACKUP](docs/BACKUP.md). What we took from other projects is in [LEARNED](docs/LEARNED.md).
