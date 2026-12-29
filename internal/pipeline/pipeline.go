@@ -749,7 +749,7 @@ func belongs(refs []RefItem) string {
 	if b.Len() == 0 {
 		return ""
 	}
-	return " These things belong in the film and may be in it, whole or in part:" + b.String() + "\nOne of them that fits its words is correctly formed, also when it looks like something else at first."
+	return " These things belong in the film and may be in it, whole or in part:" + b.String() + "\nOne of them that fits its words is correctly formed, also when it looks like something else at first. A part that a hand covers, that is turned away or that lies outside the picture is not a defect."
 }
 
 type RuleCheck struct {
@@ -785,7 +785,7 @@ func (p *Pipeline) rules(ctx context.Context, r queue.Run) (res queue.Result, er
 	if err != nil {
 		return
 	}
-	a, err := chat[ruleOutput](ctx, l, adapter.ChatRequest{Images: fr, User: "Check each statement:\n" + q.String(), Schema: obj(map[string]any{
+	a, err := chat[ruleOutput](ctx, l, adapter.ChatRequest{Images: fr, User: "Check each statement:\n" + q.String() + agesAsk, Schema: obj(map[string]any{
 		"checks": arr(obj(map[string]any{"rule": typ("integer"), "seen": typ("string"), "answer": enum("yes", "no", "cannot_tell")}))})})
 	if err != nil {
 		return
@@ -803,6 +803,10 @@ func (p *Pipeline) rules(ctx context.Context, r queue.Run) (res queue.Result, er
 	out.Checks = a.Checks
 	return queue.Result{Output: out}, nil
 }
+
+// agesAsk keeps real skin from failing an age: wrinkles, freckles and a grey hair in candlelight made the checker
+// throw away a good take. Looking like a minor is never within the margin.
+const agesAsk = "\nAn age is met when the person could be up to ten years older or younger than it says; wrinkles, freckles or a few grey hairs alone are no reason for a no. When the statement asks for an adult, somebody who looks under 18 is always a no."
 
 // mostlyWrong reports whether the close-ups of one thing agree. One bad frame out of several is blur, not a defect.
 func mostlyWrong(all []spot, what string) bool {
