@@ -24,7 +24,7 @@ export interface Shot { id: ID; scene_id: ID; episode_id: ID; number: number; ti
 
 export interface Finding { code: string; severity: 'fail' | 'warn'; detail: string; source: string }
 export type TakeStatus = 'generating' | 'reviewing' | 'passed' | 'rejected' | 'approved' | 'error';
-export interface Take { id: ID; shot_id: ID; number: number; status: TakeStatus; prompt: string; seed: number; change: string; media: AssetFile | null; findings: Finding[]; created_at: Time; quality: Quality; voice: AssetFile | null }
+export interface Take { id: ID; shot_id: ID; number: number; status: TakeStatus; prompt: string; seed: number; change: string; media: AssetFile | null; findings: Finding[]; created_at: Time; quality: Quality; voice: AssetFile | null; sound: AssetFile | null; upscaled: AssetFile | null }
 /** storyboard is one picture, draft a small quick clip. Only a final take can be approved. */
 export type Quality = 'storyboard' | 'draft' | 'final';
 
@@ -54,7 +54,7 @@ export interface Pool { id: ID; name: string; slots: number; running: number; lo
 export interface Model { id: ID; name: string; adapter: 'openai' | 'comfyui' | 'checks' | 'sets' | 'fake'; base_url: string; model: string; capabilities: Capability[]; pool_id: ID; options: Record<string, unknown>; enabled: boolean; /** further places the same model runs */ replicas: Replica[] }
 export interface Replica { pool_id: ID; base_url: string }
 
-export type AgentRole = 'writer' | 'casting' | 'renderer' | 'reviewer' | 'rule_checker' | 'checker' | 'repair' | 'drafter' | 'chat' | 'voice' | 'set_builder' | 'set_renderer' | 'composer';
+export type AgentRole = 'writer' | 'casting' | 'renderer' | 'reviewer' | 'rule_checker' | 'checker' | 'repair' | 'drafter' | 'chat' | 'voice' | 'sound' | 'upscaler' | 'set_builder' | 'set_renderer' | 'composer';
 export interface Agent { role: AgentRole; name: string; description: string; needs: Capability; model_id: ID | null; instructions: string; max_attempts: number }
 /** null = inherit the studio-wide setting. */
 export interface AgentOverride { role: AgentRole; model_id: ID | null; instructions: string | null }

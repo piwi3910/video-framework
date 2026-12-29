@@ -302,9 +302,9 @@ func (t *T) Takes(shotID string) ([]domain.Take, error) {
 
 func (t *T) Take(id string) (k domain.Take, err error) {
 	var spec, find, c string
-	var media, voice sql.NullString
-	if err = t.one(`SELECT id, shot_id, number, round, status, prompt, seed, change, spec, media_id, findings, created_at, quality, voice_id FROM takes WHERE id=?`, []any{id},
-		&k.ID, &k.ShotID, &k.Number, &k.Round, &k.Status, &k.Prompt, &k.Seed, &k.Change, &spec, &media, &find, &c, &k.Quality, &voice); err != nil {
+	var media, voice, sound, upscaled sql.NullString
+	if err = t.one(`SELECT id, shot_id, number, round, status, prompt, seed, change, spec, media_id, findings, created_at, quality, voice_id, sound_id, upscaled_id FROM takes WHERE id=?`, []any{id},
+		&k.ID, &k.ShotID, &k.Number, &k.Round, &k.Status, &k.Prompt, &k.Seed, &k.Change, &spec, &media, &find, &c, &k.Quality, &voice, &sound, &upscaled); err != nil {
 		return
 	}
 	k.CreatedAt = parse(c)
@@ -321,12 +321,17 @@ func (t *T) Take(id string) (k domain.Take, err error) {
 		}
 		k.Media = &f
 	}
-	if voice.Valid {
-		f, err := t.File(voice.String)
-		if err != nil {
-			return k, err
+	for _, x := range []struct {
+		id sql.NullString
+		to **domain.AssetFile
+	}{{voice, &k.Voice}, {sound, &k.Sound}, {upscaled, &k.Upscaled}} {
+		if x.id.Valid {
+			f, err := t.File(x.id.String)
+			if err != nil {
+				return k, err
+			}
+			*x.to = &f
 		}
-		k.Voice = &f
 	}
 	return
 }
@@ -363,7 +368,7 @@ func (t *T) SaveTake(k domain.Take) error {
 	}
 	t.Emit("take", k.ID, p.ID)
 	t.Emit("shot", k.ShotID, p.ID)
-	return t.exec(`UPDATE takes SET status=?, prompt=?, media_id=?, voice_id=?, findings=? WHERE id=?`, k.Status, k.Prompt, media, fileID(k.Voice), toJSON(k.Findings), k.ID)
+	return t.exec(`UPDATE takes SET status=?, prompt=?, media_id=?, voice_id=?, sound_id=?, upscaled_id=?, findings=? WHERE id=?`, k.Status, k.Prompt, media, fileID(k.Voice), fileID(k.Sound), fileID(k.Upscaled), toJSON(k.Findings), k.ID)
 }
 
 func SameSpec(a, b domain.ShotSpec) bool { return toJSON(a) == toJSON(b) }

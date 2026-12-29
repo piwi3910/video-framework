@@ -308,7 +308,7 @@ type mixNote struct {
 	LUFS  *float64 `json:"lufs"`
 }
 
-// duck is how the sound of the episode pushes the music down: about 8 dB under speech at the usual loudness.
+// duck is how the sound of shots with lines pushes the music down: about 8 dB under speech at the usual loudness.
 const duck = "sidechaincompress=threshold=0.03:ratio=3:knee=4:attack=80:release=500:detection=rms:link=average"
 
 // limit holds the peaks. It works at four times the rate, because a true peak lies between the samples,
@@ -329,12 +329,12 @@ func loudnessOf(ctx context.Context, path string) (*float64, error) {
 
 // mix puts a track under the joined sound of an episode and returns the file with the result.
 // The voices set the level, not the mix: long pauses with quiet music would make the voices too loud.
-func mix(ctx context.Context, dir, list, track string, total float64) (out string, note mixNote, err error) {
+func mix(ctx context.Context, dir, list, track string, x domain.Export, talks []bool) (out string, note mixNote, err error) {
 	dry := filepath.Join(dir, "sound.wav")
 	if err = sound(ctx, dry, "[0:a:0]"+asStereo, "-f", "concat", "-i", "file:"+list); err != nil {
 		return out, note, fmt.Errorf("join the sound: %w", err)
 	}
-	low, err := bed(ctx, dir, track, total)
+	low, err := bed(ctx, dir, track, x.DurationS)
 	if err != nil {
 		return out, note, fmt.Errorf("fit the music: %w", err)
 	}
@@ -352,8 +352,14 @@ func mix(ctx context.Context, dir, list, track string, total float64) (out strin
 	if is != nil {
 		note.Gain = round3(want - *is)
 	}
+	key := "" // wind or traffic in a shot without lines doesn't push the music down
+	for i, s := range x.Shots {
+		if !talks[i] {
+			key += fmt.Sprintf("volume=0:enable='between(t,%g,%g)',", s.StartS, s.StartS+s.DurationS)
+		}
+	}
 	out = filepath.Join(dir, "mix.wav")
-	if err = sound(ctx, out, fmt.Sprintf("[0:a]volume=%gdB,asplit=2[s][key];[1:a]volume=%gdB[m];[m][key]%s[under];[s][under]amix=inputs=2:normalize=0:duration=first,%s", gain, note.Gain, duck, limit), "-i", "file:"+dry, "-i", "file:"+low); err != nil {
+	if err = sound(ctx, out, fmt.Sprintf("[0:a]volume=%gdB,asplit=2[s][k];[k]%sanull[key];[1:a]volume=%gdB[m];[m][key]%s[under];[s][under]amix=inputs=2:normalize=0:duration=first,%s", gain, key, note.Gain, duck, limit), "-i", "file:"+dry, "-i", "file:"+low); err != nil {
 		return out, note, fmt.Errorf("mix the music: %w", err)
 	}
 	note.LUFS, err = loudnessOf(ctx, out)

@@ -124,7 +124,11 @@ func (w workflow) build(r MediaRequest, refs map[string][]string, speech, prefix
 				w.Graph[id+"_via"] = node{Class: b.Via.Class, Inputs: map[string]any{b.Via.Input: []any{id, 0}}}
 				id += "_via"
 			}
-			w.Graph[b.Node].Inputs[fmt.Sprintf(b.Input, i)] = []any{id, 0}
+			in := b.Input
+			if strings.Contains(in, "%d") {
+				in = fmt.Sprintf(in, i)
+			}
+			w.Graph[b.Node].Inputs[in] = []any{id, 0}
 		}
 	}
 	return w.Graph, nil

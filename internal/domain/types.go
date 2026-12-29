@@ -176,7 +176,9 @@ type Take struct {
 	Spec      ShotSpec   `json:"-"` // the spec this take used, which a repair may have changed
 	Round     int        `json:"-"` // 1..MaxRounds within one run
 	Quality   string     `json:"quality"`
-	Voice     *AssetFile `json:"voice"` // the spoken lines, exactly as long as the take
+	Sound     *AssetFile `json:"sound"`    // everything to be heard, voice included, that the picture follows
+	Upscaled  *AssetFile `json:"upscaled"` // the media in full export size
+	Voice     *AssetFile `json:"voice"`    // the spoken lines, exactly as long as the take
 }
 
 const (
@@ -286,6 +288,8 @@ const (
 	RoleDrafter     = "drafter"
 	RoleChat        = "chat"
 	RoleVoice       = "voice"
+	RoleSound       = "sound"
+	RoleUpscaler    = "upscaler"
 	RoleSetBuilder  = "set_builder"
 	RoleSetRenderer = "set_renderer"
 	RoleComposer    = "composer"

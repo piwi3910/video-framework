@@ -208,6 +208,10 @@ var AgentDefaults = map[string]domain.Agent{
 		Instructions: ""},
 	domain.RoleVoice: {Name: "Voice", Needs: domain.CapAudio, MaxAttempts: 3, Description: "Speaks the lines in each character's voice before the picture is made, so lips follow a clean recording. Without a model, the renderer makes the voices itself.",
 		Instructions: ""},
+	domain.RoleSound: {Name: "Sound", Needs: domain.CapAudio, MaxAttempts: 2, Description: "Makes the room and everything that moves audible in final takes, under the voice. The picture then follows this sound. Without a model, speaking shots only have the voice.",
+		Instructions: ""},
+	domain.RoleUpscaler: {Name: "Upscaler", Needs: domain.CapVideo, MaxAttempts: 2, Description: "Brings an approved take to full export size. Without a model, the export enlarges it without adding detail.",
+		Instructions: ""},
 	domain.RoleComposer: {Name: "Composer", Needs: domain.CapMusic, MaxAttempts: 2, Description: "Makes background music for an episode. The Chat agent's model reads the story and writes the order for the music with these instructions. Without a model, episodes have no music.",
 		Instructions: "You order background music for a short drama from a composer. The music lies under dialogue, so keep it restrained: few instruments, a slow or steady pulse, no lead melody that fights with voices, and nothing bright in the range of speech. Follow the story: say how the mood moves from the first scene to the last, and let the music hold back where people talk. One style, one tempo and one key for the whole track. Name real instruments and playing styles, never artists, songs or feelings alone. The user's brief decides when it differs from this."},
 	domain.RoleReviewer: {Name: "Reviewer", Needs: domain.CapVision, MaxAttempts: 3, Description: "Describes a finished take without knowing what was asked for.",
@@ -226,7 +230,7 @@ var AgentDefaults = map[string]domain.Agent{
 		Instructions: ""},
 }
 
-var AgentOrder = []string{domain.RoleWriter, domain.RoleCasting, domain.RoleVoice, domain.RoleDrafter, domain.RoleRenderer, domain.RoleReviewer, domain.RoleRuleChecker, domain.RoleChecker, domain.RoleRepair, domain.RoleSetBuilder, domain.RoleSetRenderer, domain.RoleComposer, domain.RoleChat}
+var AgentOrder = []string{domain.RoleWriter, domain.RoleCasting, domain.RoleVoice, domain.RoleSound, domain.RoleDrafter, domain.RoleRenderer, domain.RoleReviewer, domain.RoleRuleChecker, domain.RoleChecker, domain.RoleRepair, domain.RoleUpscaler, domain.RoleSetBuilder, domain.RoleSetRenderer, domain.RoleComposer, domain.RoleChat}
 
 func (t *T) Agent(role string) (domain.Agent, error) {
 	a, ok := AgentDefaults[role]

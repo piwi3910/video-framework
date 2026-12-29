@@ -61,7 +61,7 @@ func (t *T) dropFiles(ids []string) error {
 	for _, id := range ids {
 		var path string
 		var uses int
-		err := t.one(`SELECT path, (SELECT COUNT(*) FROM version_files WHERE file_id=?1) + (SELECT COUNT(*) FROM takes WHERE media_id=?1 OR voice_id=?1) + (SELECT COUNT(*) FROM exports WHERE media_id=?1 OR subtitles_id=?1) + (SELECT COUNT(*) FROM music WHERE media_id=?1) FROM files WHERE id=?1`, []any{id}, &path, &uses)
+		err := t.one(`SELECT path, (SELECT COUNT(*) FROM version_files WHERE file_id=?1) + (SELECT COUNT(*) FROM takes WHERE ?1 IN (media_id, voice_id, sound_id, upscaled_id)) + (SELECT COUNT(*) FROM exports WHERE media_id=?1 OR subtitles_id=?1) + (SELECT COUNT(*) FROM music WHERE media_id=?1) FROM files WHERE id=?1`, []any{id}, &path, &uses)
 		if err != nil {
 			return err
 		}
@@ -117,7 +117,7 @@ func (t *T) DeleteTake(id string) error {
 		return err
 	}
 	files := []string{}
-	for _, f := range []*domain.AssetFile{k.Media, k.Voice} {
+	for _, f := range []*domain.AssetFile{k.Media, k.Voice, k.Sound, k.Upscaled} {
 		if f != nil {
 			files = append(files, f.ID)
 		}
@@ -150,7 +150,8 @@ func (t *T) dropShots(projectID, where string, arg any) error {
 	if err := t.notExporting(`json_extract(e.value, '$.shot_id') IN `+pick, arg); err != nil {
 		return err
 	}
-	files, err := all(t, scanID, `SELECT media_id FROM takes WHERE media_id IS NOT NULL AND shot_id IN `+pick+` UNION SELECT voice_id FROM takes WHERE voice_id IS NOT NULL AND shot_id IN `+pick, arg)
+	files, err := all(t, scanID, `SELECT media_id FROM takes WHERE media_id IS NOT NULL AND shot_id IN `+pick+` UNION SELECT voice_id FROM takes WHERE voice_id IS NOT NULL AND shot_id IN `+pick+
+		` UNION SELECT sound_id FROM takes WHERE sound_id IS NOT NULL AND shot_id IN `+pick+` UNION SELECT upscaled_id FROM takes WHERE upscaled_id IS NOT NULL AND shot_id IN `+pick, arg)
 	if err != nil {
 		return err
 	}

@@ -72,6 +72,12 @@ func loudness(t *testing.T, file, filter string) (lufs, peak float64) {
 	return num(`I:\s+(\S+) LUFS`), num(`Peak:\s+(\S+) dBFS`)
 }
 
+// levelLow is the level of the music alone.
+func levelLow(t *testing.T, file string, from, to float64) float64 {
+	low := clip(t, "low.wav", "-i", file, "-af", "lowpass=400:p=2,lowpass=400:p=2")
+	return level(t, low, from, to)
+}
+
 func talking(who, line string) M {
 	return M{"action": "x", "duration_s": 4, "dialogue": []M{{"speaker_item_id": who, "line": line}}}
 }
@@ -183,8 +189,14 @@ func TestMusicForAnEpisode(t *testing.T) {
 	at := e.path(m.Media)
 	do[any](e, "DELETE", "/music/"+m.ID, nil, 204)
 	eventually(t, "the track is in the trash", func() bool { return e.trashed(at) })
-	if js := do[[]domain.Job](e, "GET", "/jobs", nil, 200); len(js) != 3 { // of the second track, and the export
-		t.Errorf("%d jobs are left", len(js))
+	left := 0
+	for _, j := range do[[]domain.Job](e, "GET", "/jobs", nil, 200) {
+		if j.Type == "score" || j.Type == "music" {
+			left++
+		}
+	}
+	if left != 2 { // of the second track
+		t.Errorf("%d music jobs are left", left)
 	}
 
 	// A failed plan stops the track and says why, and a retry finishes it.
@@ -207,6 +219,7 @@ func TestMusicForAnEpisode(t *testing.T) {
 func TestMusicStaysUnderTheVoice(t *testing.T) {
 	// The voice is bursts of noise above 1 kHz and the music a chord below 400 Hz, so filters can tell them apart.
 	const talk = "anoisesrc=c=pink:r=48000:a=0.6:d=10,highpass=1000:p=2,highpass=1000:p=2,tremolo=f=4:d=0.6,volume='if(between(t,3,7),1,0)':eval=frame"
+	storm := clip(t, "s.mp4", "-f", "lavfi", "-i", "color=gray:s=320x576:r=24:d=4", "-f", "lavfi", "-i", "anoisesrc=c=pink:r=48000:a=0.6:d=4,highpass=1000:p=2,highpass=1000:p=2", "-pix_fmt", "yuv420p")
 	video := clip(t, "v.mp4", "-f", "lavfi", "-i", "color=gray:s=320x576:r=24:d=10", "-f", "lavfi", "-i", talk, "-pix_fmt", "yuv420p")
 	for _, c := range []struct {
 		name string
@@ -224,6 +237,7 @@ func TestMusicStaysUnderTheVoice(t *testing.T) {
 				t.Fatal(err)
 			}
 			e.approve(e.take(s.shot.ID, video).ID)
+			e.approve(e.take(e.newShot(s.scene.ID, "Storm").ID, storm).ID)
 			do[any](e, "POST", "/episodes/"+ep+"/exports", M{}, 201)
 			x := e.finished(ep)
 			file := e.path(x.Media)
@@ -234,15 +248,19 @@ func TestMusicStaysUnderTheVoice(t *testing.T) {
 			const low = ",lowpass=400:p=2,lowpass=400:p=2,"
 			free, _ := loudness(t, file, "atrim=0.7:2.7"+low)
 			under, _ := loudness(t, file, "atrim=4:6.8"+low)
-			back, _ := loudness(t, file, "atrim=8:8.5"+low)
-			t.Logf("programme %g LUFS, peak %g dB, music %g, under the voice %g, afterwards %g", lufs, peak, free, under, back)
+			back, _ := loudness(t, file, "atrim=8.2:9.8"+low)
+			wind, _ := loudness(t, file, "atrim=10.5:12.3"+low)
+			t.Logf("programme %g LUFS, peak %g dB, music %g, under the voice %g, afterwards %g, in a shot without lines %g", lufs, peak, free, under, back, wind)
 			if math.Abs(free+30) > 2 || free-under < 6 || free-under > 10 {
 				t.Errorf("music: %g LUFS alone and %g under the voice", free, under)
+			}
+			if math.Abs(wind-free) > 2.5 {
+				t.Errorf("music: %g LUFS alone and %g in a shot without lines", free, wind)
 			}
 			if l := level(t, file, 0, 0.05); l > level(t, file, 1, 2)-10 {
 				t.Errorf("no fade in: %g", l)
 			}
-			if l := level(t, file, 9.9, 10); l > level(t, file, 1, 2)-15 {
+			if l := levelLow(t, file, 13.9, 14); l > levelLow(t, file, 1, 2)-15 {
 				t.Errorf("no fade out: %g", l)
 			}
 			var out struct{ Music map[string]any }
@@ -250,7 +268,7 @@ func TestMusicStaysUnderTheVoice(t *testing.T) {
 			if out.Music["track"] == nil {
 				t.Errorf("output: %+v", out)
 			}
-			if d := x.DurationS; d != 10 {
+			if d := x.DurationS; d != 14 {
 				t.Errorf("the episode lasts %g s", d)
 			}
 		})
