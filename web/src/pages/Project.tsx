@@ -7,6 +7,7 @@ import type { Episode, ID } from '../api/types';
 import { Button, EmptyState, Input, Tabs, Textarea } from '../azrty';
 import { Load, Page } from '../ui/common';
 import { DASH } from '../ui/format';
+import { DeleteMenu } from '../ui/delete';
 import { FormDialog } from '../ui/overlay';
 import { Library } from './Library';
 import { ProjectAgents } from './ProjectAgents';
@@ -70,7 +71,15 @@ export default function Project({ tab }: { tab: 'episodes' | 'library' | 'agents
     <Page
       title={name} crumbs={[<Link to="/projects">Projects</Link>, name]}
       meta={data && <><span>{data.aspect || DASH}</span><span>{data.language || DASH}</span><span className="mono">{data.slug}</span></>}
-      actions={data && <Button variant="secondary" icon="pencil" onClick={() => setEditing(true)}>Edit project</Button>}
+      actions={data && (
+        <>
+          <Button variant="secondary" icon="pencil" onClick={() => setEditing(true)}>Edit project</Button>
+          <DeleteMenu
+            of="this project" action="Delete project" description="Deletes the project with its library, episodes, takes and exports. Its folder moves to the trash folder on the server." confirm={data.slug}
+            run={() => api.deleteProject(projectId, data.slug)} stale={[keys.projects]} done={`${data.name} deleted`} leaveTo="/projects"
+          />
+        </>
+      )}
     >
       <Load query={project}>
         {() => (

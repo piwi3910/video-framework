@@ -26,6 +26,7 @@ export const Switch = ds.Switch;
 export const CodeBlock = ds.CodeBlock;
 export const Meter = ds.Meter;
 export const Table = ds.Table as <T>(props: DS.TableProps<T>) => JSX.Element;
+export const DropdownMenu = ds.DropdownMenu;
 export const Accordion = ds.Accordion;
 export const Alert = ds.Alert;
 export const Badge = ds.Badge;

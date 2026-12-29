@@ -144,6 +144,14 @@
 .st-findings > li { display: flex; flex-direction: column; gap: 5px; padding: 10px 12px; overflow-wrap: anywhere; }
 .st-findings > li + li { border-top: 1px solid var(--az-border); }
 
+/* Exports */
+.st-export { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); overflow: hidden; }
+.st-export .st-media { aspect-ratio: 16 / 9; border-bottom: 0; }
+.st-export__body { display: flex; flex-direction: column; gap: 14px; padding: 16px 18px 18px; min-width: 0; }
+.st-export .az-btn:hover, .st-list .az-btn:hover { text-decoration: none; }
+.st-cues { list-style: none; margin: 0; padding: 0; max-height: 220px; overflow: auto; font-size: var(--az-text-md); }
+.st-cues li { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 8px; padding: 4px 0; overflow-wrap: anywhere; }
+
 /* Jobs */
 .st-chain { display: flex; flex-direction: column; gap: 8px; }
 .st-chain__item { display: flex; flex-direction: column; gap: 7px; width: 100%; padding: 12px 14px; border: 1px solid var(--az-border); border-radius: var(--az-radius-lg); background: var(--az-surface); color: var(--az-text); font: inherit; text-align: left; cursor: pointer; }
@@ -171,6 +179,7 @@
 }
 
 @media (max-width: 860px) {
+  .st-export { grid-template-columns: minmax(0, 1fr); }
   :root { --az-content-pad: 16px; }
   .st-menu-button { display: inline-flex; }
   .st-topbar { padding-left: 8px; }

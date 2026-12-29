@@ -10,8 +10,10 @@ import { Alert, Badge, Button, EmptyState, Input, Textarea } from '../azrty';
 import { Load, Media, Page, Section, StatusBadge } from '../ui/common';
 import { plural } from '../ui/format';
 import { KINDS, SHOT_STATUS, TAKE_STATUS } from '../ui/labels';
+import { DeleteMenu } from '../ui/delete';
 import { FormDialog } from '../ui/overlay';
 import { NOW, RunDialog, ScheduleFields, toRunOptions } from '../ui/schedule';
+import { ExportSection } from './Exports';
 import { EpisodeDialog } from './Project';
 
 function SceneDialog({ episodeId, scene, onClose }: { episodeId: ID; scene?: Scene; onClose: () => void }) {
@@ -115,6 +117,10 @@ function SceneBoard({ projectId, scene }: { projectId: ID; scene: Scene }) {
           <Button size="sm" variant="secondary" icon="sparkles" onClick={() => setDialog('write')}>Write shots</Button>
           <Button size="sm" variant="secondary" icon="plus" onClick={() => setDialog('add')}>Add shot</Button>
           <Button size="sm" icon="play" disabled={runnable === 0} title={runnable === 0 ? 'No draft shots, and none that need you' : undefined} onClick={() => setDialog('run')}>Run scene</Button>
+          <DeleteMenu
+            of={`scene ${scene.number}`} action="Delete scene" description={`Deletes scene ${scene.number}, its shots and all their takes. The videos move to the trash folder on the server.`}
+            run={() => api.deleteScene(scene.id)} stale={[keys.scenes(scene.episode_id), ['projects']]} done={`Scene ${scene.number} deleted`}
+          />
         </>
       }
     >
@@ -145,7 +151,15 @@ export default function Episode() {
   return (
     <Page
       title={title} crumbs={[<Link to="/projects">Projects</Link>, <Link to={`/projects/${projectId}`}>{project.data?.name ?? 'Project'}</Link>, title]}
-      actions={episode && <><Button variant="secondary" icon="pencil" onClick={() => setDialog('edit')}>Edit episode</Button>{add}</>}
+      actions={episode && (
+        <>
+          <Button variant="secondary" icon="pencil" onClick={() => setDialog('edit')}>Edit episode</Button>{add}
+          <DeleteMenu
+            of="this episode" action="Delete episode" description="Deletes the episode with its scenes, shots, takes and exports. The videos move to the trash folder on the server. The library stays."
+            run={() => api.deleteEpisode(episode.id)} stale={[['projects']]} done={`Episode ${episode.number} deleted`} leaveTo={`/projects/${projectId}`}
+          />
+        </>
+      )}
     >
       <Load query={episodes}>
         {() => !episode
@@ -153,6 +167,7 @@ export default function Episode() {
           : (
             <>
               {episode.synopsis && <p className="st-text">{episode.synopsis}</p>}
+              {scenes.data && scenes.data.length > 0 && <ExportSection episodeId={episodeId} />}
               <Load query={scenes}>
                 {(list) => list.length === 0
                   ? <EmptyState icon="clapperboard" title="No scenes yet" description="A scene is one place and time. Add one, then write its shots from a brief." action={add} />

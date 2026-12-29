@@ -10,6 +10,7 @@ import { Accordion, Alert, Badge, Button, EmptyState, IconButton, Input, Select,
 import { ErrorNote, Load, Media, Page, Section, UnsavedGuard, useDraft } from '../ui/common';
 import { ago, fileSize, plural } from '../ui/format';
 import { childKinds, FILE_ROLES, isAudioKind, KINDS } from '../ui/labels';
+import { DeleteMenu } from '../ui/delete';
 import { FormDialog } from '../ui/overlay';
 import { NOW, ScheduleFields, toRunOptions } from '../ui/schedule';
 import { isActive, JobChain } from './jobs';
@@ -261,10 +262,14 @@ function ItemPage({ id }: { id: ID }) {
           <span>Used by {plural(item.used_by_shots, 'shot')}</span>
         </>
       )}
-      actions={item?.latest.status === 'draft' && (
+      actions={item && (
         <>
-          {blocked && <span className="muted">{blocked}</span>}
-          <Button icon="check" disabled={blocked !== ''} onClick={() => setApproving(true)}>Approve version</Button>
+          {item.latest.status === 'draft' && blocked && <span className="muted">{blocked}</span>}
+          {item.latest.status === 'draft' && <Button icon="check" disabled={blocked !== ''} onClick={() => setApproving(true)}>Approve version</Button>}
+          <DeleteMenu
+            of={item.name} action="Delete item" description={`Deletes ${item.name} with all its versions. The files move to the trash folder on the server. An item that a shot uses can't be deleted.`}
+            run={() => api.deleteItem(item.id)} stale={[keys.items(projectId)]} done={`${item.name} deleted`} leaveTo={`/projects/${projectId}/library`}
+          />
         </>
       )}
     >

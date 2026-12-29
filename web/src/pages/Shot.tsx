@@ -10,6 +10,7 @@ import { Alert, Badge, Button, Checkbox, CodeBlock, EmptyState, IconButton, Inpu
 import { ErrorNote, Load, Media, Page, Section, StatusBadge, UnsavedGuard, useDraft } from '../ui/common';
 import { ago, plural } from '../ui/format';
 import { KINDS, SHOT_STATUS, TAKE_STATUS } from '../ui/labels';
+import { DeleteMenu } from '../ui/delete';
 import { FormDialog } from '../ui/overlay';
 import { RunShotDialog } from './Episode';
 import { JobChain } from './jobs';
@@ -74,7 +75,15 @@ function TakeCard({ shot, take }: { shot: Shot; take: Take }) {
     <li className="az-card st-take" aria-label={`Take ${take.number}`}>
       <Media file={take.media} alt={`Take ${take.number}`} controls icon="film" empty={take.status === 'error' ? 'No result' : 'Not ready yet'} />
       <div className="st-take__body">
-        <div className="st-inline st-inline--spread"><h3 className="st-card__title">Take {take.number}</h3><StatusBadge info={TAKE_STATUS[take.status]} /></div>
+        <div className="st-inline st-inline--spread"><h3 className="st-card__title">Take {take.number}</h3>
+          <div className="st-inline">
+            <StatusBadge info={TAKE_STATUS[take.status]} />
+            <DeleteMenu
+              of={`take ${take.number}`} action="Delete take" description={`Deletes take ${take.number}. Its video moves to the trash folder on the server. The approved take can't be deleted.`}
+              run={() => api.deleteTake(take.id)} stale={staleAfterShotChange(shot)} done={`Take ${take.number} deleted`}
+            />
+          </div>
+        </div>
         <div className="st-meta"><span>{ago(take.created_at)}</span><span>Seed <span className="mono">{take.seed}</span></span></div>
         <div className="st-stack"><h4 className="az-field__label">Changed from the previous take</h4><span>{take.change || (take.number === 1 ? 'Nothing, this is the first take.' : 'Not recorded')}</span></div>
         <div className="st-stack"><h4 className="az-field__label">Findings</h4><Findings findings={take.findings} status={take.status} /></div>
@@ -284,6 +293,10 @@ function ShotPage({ id }: { id: ID }) {
         <>
           {dirty && <span className="muted">Save your changes before running</span>}
           <Button icon="play" disabled={dirty || shot.status === 'working'} onClick={() => setRunning(true)}>{shot.status === 'working' ? 'Working' : 'Run shot'}</Button>
+          <DeleteMenu
+            of="this shot" action="Delete shot" description="Deletes the shot with all its takes. The videos move to the trash folder on the server."
+            run={() => api.deleteShot(shot.id)} stale={[keys.shots(shot.scene_id), keys.items(projectId)]} done={`Shot ${shot.number} deleted`} leaveTo={`/projects/${projectId}/episodes/${shot.episode_id}`}
+          />
         </>
       )}
     >
