@@ -1,0 +1,29 @@
+# Architecture
+
+Local AI video production: agents do the steps, a queue runs them, a library keeps everything consistent.
+
+## Rules
+
+1. **Shots point to library items.** Characters, outfits, jewellery, props, places and voices are described once, in the project library. A shot pins exact approved versions.
+2. **Agents and models are separate.** An agent is a role with instructions. Which model it uses is a setting, studio-wide or per project.
+3. **Nothing approves its own work.** The reviewer never sees the prompt. It describes what is there, and plain code compares that with the shot. Only a person approves a take.
+4. **One change per retry, three takes at most.** Then the shot is marked `needs_you`.
+5. **A project is one folder.** `projects/<slug>/` has its files and a readable `project.json`.
+
+## Flow of one shot
+
+`prompt` (code) → `render` (renderer) → `review` (reviewer, blind) + `rules` (rule_checker) → `decide` (code) → person approves
+
+A failed `decide` starts a new take through `repair`, which picks one change. Nothing in this flow is hidden: each step is a job with its input and output stored.
+
+## Queue
+
+A job is `waiting` until its dependencies succeed, then `ready`. The scheduler starts ready jobs by priority, then age, when `run_after` has passed and the model's pool has a free slot. Among equal priorities it prefers the model a pool already has loaded, because loading a video model takes minutes. State is in SQLite: jobs that were running when the server stopped go back to `ready`.
+
+## Adapters
+
+`openai` (vLLM and similar), `comfyui` (workflow file plus bindings, see `workflows/`), `fake` (no GPU, for tests and trying the GUI).
+
+## Known limits
+
+There is no login, so the server listens on 127.0.0.1 unless told otherwise. Face, voice and word checks from the experiments are not connected yet.

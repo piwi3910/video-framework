@@ -1,0 +1,907 @@
+// Package pipeline is what the agents do. Each step is a job handler that stores its input and output.
+package pipeline
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math/rand/v2"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/piwi3910/video-framework/internal/adapter"
+	"github.com/piwi3910/video-framework/internal/domain"
+	"github.com/piwi3910/video-framework/internal/queue"
+	"github.com/piwi3910/video-framework/internal/store"
+)
+
+// MaxRounds is how many takes one run may make before it asks the user.
+const MaxRounds = 3
+
+type Pipeline struct {
+	S *store.Store
+	Q *queue.Queue
+}
+
+func New(s *store.Store, q *queue.Queue) *Pipeline {
+	p := &Pipeline{s, q}
+	q.Handlers = map[string]queue.Handler{
+		"write": p.write, "reference": p.reference, "prompt": p.prompt, "render": p.render,
+		"review": p.review, "rules": p.rules, "decide": p.decide, "repair": p.repair,
+	}
+	q.OnFailed = p.failed
+	return p
+}
+
+type When struct {
+	Priority int        `json:"priority"`
+	RunAfter *time.Time `json:"run_after"`
+}
+
+func seed() int64 { return rand.Int64N(1 << 40) }
+
+// RunShot queues a new take of a shot.
+func (p *Pipeline) RunShot(t *store.T, shotID string, w When) ([]domain.Job, error) {
+	s, err := t.Shot(shotID)
+	if err != nil {
+		return nil, err
+	}
+	if s.Status == domain.ShotWorking {
+		return nil, domain.Busy("This shot is already working.")
+	}
+	if strings.TrimSpace(s.Spec.Action) == "" {
+		return nil, domain.Bad("Describe the action of %q before you run it.", s.Title)
+	}
+	return p.startTake(t, s, domain.Take{ShotID: shotID, Round: 1, Seed: seed(), Spec: s.Spec}, w)
+}
+
+func (p *Pipeline) startTake(t *store.T, s domain.Shot, k domain.Take, w When) ([]domain.Job, error) {
+	proj, err := t.ShotProject(s.ID)
+	if err != nil {
+		return nil, err
+	}
+	if k, err = t.CreateTake(k); err != nil {
+		return nil, err
+	}
+	if err := t.SetShotStatus(s.ID, domain.ShotWorking, s.ApprovedTakeID); err != nil {
+		return nil, err
+	}
+	var out []domain.Job
+	add := func(typ, agent, title string, deps ...string) string {
+		if err != nil {
+			return ""
+		}
+		var j domain.Job
+		j, err = t.Enqueue(store.NewJob{ProjectID: proj.ID, ShotID: s.ID, TakeID: k.ID, Type: typ, Agent: agent, Title: fmt.Sprintf("%s: %s, take %d", title, s.Title, k.Number), Priority: w.Priority, RunAfter: w.RunAfter, DependsOn: deps, Input: map[string]any{}})
+		out = append(out, j)
+		return j.ID
+	}
+	a := add("prompt", "", "Build prompt")
+	b := add("render", domain.RoleRenderer, "Render", a)
+	c := add("review", domain.RoleReviewer, "Review", b)
+	d := add("rules", domain.RoleRuleChecker, "Check rules", b)
+	add("decide", "", "Decide", c, d)
+	return out, err
+}
+
+// Reject starts a new take from the user's own reason.
+func (p *Pipeline) Reject(t *store.T, takeID, reason string) ([]domain.Job, error) {
+	if reason = strings.TrimSpace(reason); reason == "" {
+		return nil, domain.Bad("Say what is wrong, so the next take can fix it.")
+	}
+	k, err := t.Take(takeID)
+	if err != nil {
+		return nil, err
+	}
+	s, err := t.Shot(k.ShotID)
+	if err != nil {
+		return nil, err
+	}
+	if s.Status == domain.ShotWorking {
+		return nil, domain.Busy("This shot is already working on a new take.")
+	}
+	if k.Media == nil {
+		return nil, domain.Busy("This take has no video to reject.")
+	}
+	k.Status = domain.TakeRejected
+	k.Findings = append(k.Findings, domain.Finding{Code: "YOU", Severity: domain.SeverityFail, Detail: reason, Source: "you"})
+	if err := t.SaveTake(k); err != nil {
+		return nil, err
+	}
+	approved := s.ApprovedTakeID
+	if approved != nil && *approved == k.ID {
+		approved = nil
+	}
+	if err := t.SetShotStatus(s.ID, domain.ShotWorking, approved); err != nil {
+		return nil, err
+	}
+	j, err := p.enqueueRepair(t, s, k, 1, When{})
+	return []domain.Job{j}, err
+}
+
+func (p *Pipeline) Approve(t *store.T, takeID string) (domain.Shot, error) {
+	k, err := t.Take(takeID)
+	if err != nil {
+		return domain.Shot{}, err
+	}
+	s, err := t.Shot(k.ShotID)
+	if err != nil {
+		return s, err
+	}
+	if s.Status == domain.ShotWorking {
+		return s, domain.Busy("This shot is working on a take. Wait for it or cancel its jobs first.")
+	}
+	if k.Media == nil {
+		return s, domain.Busy("This take has no video to approve.")
+	}
+	if s.ApprovedTakeID != nil && *s.ApprovedTakeID != k.ID {
+		old, err := t.Take(*s.ApprovedTakeID)
+		if err != nil {
+			return s, err
+		}
+		old.Status = domain.TakePassed
+		if err := t.SaveTake(old); err != nil {
+			return s, err
+		}
+	}
+	k.Status = domain.TakeApproved
+	if err := t.SaveTake(k); err != nil {
+		return s, err
+	}
+	if err := t.SetShotStatus(s.ID, domain.ShotApproved, &k.ID); err != nil {
+		return s, err
+	}
+	return t.Shot(s.ID)
+}
+
+type repairInput struct {
+	Round int `json:"round"` // the round of the take that the repair will make
+}
+
+func (p *Pipeline) enqueueRepair(t *store.T, s domain.Shot, k domain.Take, round int, w When) (domain.Job, error) {
+	proj, err := t.ShotProject(s.ID)
+	if err != nil {
+		return domain.Job{}, err
+	}
+	return t.Enqueue(store.NewJob{ProjectID: proj.ID, ShotID: s.ID, TakeID: k.ID, Type: "repair", Agent: domain.RoleRepair, Title: fmt.Sprintf("Choose a fix: %s, take %d", s.Title, k.Number), Priority: w.Priority, Input: repairInput{round}})
+}
+
+// failed hands a shot back to the user when one of its jobs can't go on.
+func (p *Pipeline) failed(t *store.T, j domain.Job) error {
+	if j.TakeID == nil || j.ShotID == nil {
+		return nil
+	}
+	k, err := t.Take(*j.TakeID)
+	if err != nil {
+		return err
+	}
+	if j.Type != "repair" {
+		cur, err := t.Job(j.ID)
+		if err != nil {
+			return err
+		}
+		k.Status = domain.TakeError
+		k.Findings = append(k.Findings, domain.Finding{Code: "JOB", Severity: domain.SeverityFail, Source: j.Type, Detail: cur.Error})
+		if err := t.SaveTake(k); err != nil {
+			return err
+		}
+	}
+	s, err := t.Shot(k.ShotID)
+	if err != nil {
+		return err
+	}
+	return t.SetShotStatus(s.ID, domain.ShotNeedsYou, s.ApprovedTakeID)
+}
+
+// Resumed puts the shot and take back to work after the user retries a job.
+func (p *Pipeline) Resumed(t *store.T, j domain.Job) error {
+	if j.TakeID == nil || j.ShotID == nil {
+		return nil
+	}
+	s, err := t.Shot(*j.ShotID)
+	if err != nil {
+		return err
+	}
+	if s.LatestTake == nil || s.LatestTake.ID != *j.TakeID {
+		return domain.Busy("There is a newer take of this shot. Run the shot again instead.")
+	}
+	k := *s.LatestTake
+	if j.Type != "repair" {
+		k.Status = domain.TakeGenerating
+		if k.Media != nil {
+			k.Status = domain.TakeReviewing
+		}
+		k.Findings = slices.DeleteFunc(k.Findings, func(f domain.Finding) bool { return f.Code == "JOB" })
+		if err := t.SaveTake(k); err != nil {
+			return err
+		}
+	}
+	return t.SetShotStatus(s.ID, domain.ShotWorking, s.ApprovedTakeID)
+}
+
+// load reads what most steps need: the take, its project and the agent that does the job.
+type loaded struct {
+	take    domain.Take
+	project domain.Project
+	refs    []RefItem
+	agent   domain.Agent
+	model   domain.Model
+}
+
+func (p *Pipeline) load(ctx context.Context, j domain.Job) (l loaded, err error) {
+	err = p.S.Do(ctx, func(t *store.T) (err error) {
+		if l.project, err = t.Project(j.ProjectID); err != nil {
+			return err
+		}
+		if j.Agent != nil {
+			if l.agent, err = t.AgentFor(j.ProjectID, *j.Agent); err != nil {
+				return err
+			}
+			if l.model, err = t.Model(*j.ModelID); err != nil {
+				return err
+			}
+		}
+		if j.TakeID == nil {
+			return nil
+		}
+		if l.take, err = t.Take(*j.TakeID); err != nil {
+			return err
+		}
+		s, err := t.Shot(l.take.ShotID)
+		if err != nil {
+			return err
+		}
+		for _, r := range s.Refs {
+			x := RefItem{}
+			if x.Item, err = t.Item(r.ItemID); err != nil {
+				return err
+			}
+			if x.Version, err = t.Version(r.VersionID); err != nil {
+				return err
+			}
+			l.refs = append(l.refs, x)
+		}
+		return nil
+	})
+	return
+}
+
+func (p *Pipeline) blobs(fs []domain.AssetFile) ([]adapter.Blob, error) {
+	out := []adapter.Blob{}
+	for _, f := range fs {
+		b, err := os.ReadFile(p.S.Abs(f))
+		if err != nil {
+			return nil, queue.Permanent{Err: fmt.Errorf("read %s: %w", f.Name, err)}
+		}
+		out = append(out, adapter.Blob{Mime: f.Mime, Data: b})
+	}
+	return out, nil
+}
+
+func chat[X any](ctx context.Context, l loaded, r adapter.ChatRequest) (x X, err error) {
+	a, err := adapter.For(l.model)
+	if err != nil {
+		return x, queue.Permanent{Err: err}
+	}
+	r.Role, r.System, r.Round = l.agent.Role, l.agent.Instructions, l.take.Round
+	b, err := a.Chat(ctx, l.model, r)
+	if err != nil {
+		if errors.Is(err, adapter.ErrUnsupported) {
+			err = queue.Permanent{Err: err}
+		}
+		return x, err
+	}
+	if err = json.Unmarshal(b, &x); err != nil {
+		err = fmt.Errorf("the answer doesn't have the right shape: %w", err)
+	}
+	return
+}
+
+func obj(props map[string]any) map[string]any {
+	req := []string{}
+	for k := range props {
+		req = append(req, k)
+	}
+	slices.Sort(req)
+	return map[string]any{"type": "object", "properties": props, "required": req, "additionalProperties": false}
+}
+func arr(of any) map[string]any       { return map[string]any{"type": "array", "items": of} }
+func enum(v ...string) map[string]any { return map[string]any{"type": "string", "enum": v} }
+func typ(s string) map[string]any     { return map[string]any{"type": s} }
+
+// --- Shot steps
+
+func (p *Pipeline) prompt(ctx context.Context, r queue.Run) (res queue.Result, err error) {
+	l, err := p.load(ctx, r.Job)
+	if err != nil {
+		return
+	}
+	pr, err := BuildPrompt(l.project, l.take.Spec, l.refs)
+	if err != nil {
+		return
+	}
+	return queue.Result{Output: pr, Apply: func(t *store.T) error {
+		l.take.Prompt, l.take.Findings = pr.Text, pr.Warnings
+		return t.SaveTake(l.take)
+	}}, nil
+}
+
+func (p *Pipeline) media(ctx context.Context, r queue.Run, l loaded, q adapter.MediaRequest, dir, name string) (f domain.AssetFile, err error) {
+	a, err := adapter.For(l.model)
+	if err != nil {
+		return f, queue.Permanent{Err: err}
+	}
+	b, err := a.Media(ctx, l.model, q, r.Job.ExternalID, r.Progress)
+	if err != nil {
+		if errors.Is(err, adapter.ErrUnsupported) {
+			err = queue.Permanent{Err: err}
+		}
+		return f, err
+	}
+	return p.S.WriteFile(l.project, dir, name, bytes.NewReader(b.Data))
+}
+
+func (p *Pipeline) render(ctx context.Context, r queue.Run) (res queue.Result, err error) {
+	l, err := p.load(ctx, r.Job)
+	if err != nil {
+		return
+	}
+	// Rebuilt from the pinned versions, which never change, so it matches the stored prompt.
+	pr, err := BuildPrompt(l.project, l.take.Spec, l.refs)
+	if err != nil {
+		return
+	}
+	q := adapter.MediaRequest{Kind: "video", Prompt: l.take.Prompt, Frames: Frames(l.take.Spec.DurationS), Seed: l.take.Seed}
+	if extra := strings.TrimSpace(l.agent.Instructions); extra != "" {
+		q.Prompt = strings.Replace(q.Prompt, "\n\noverall_soundscape:", " "+sentence(extra)+"\n\noverall_soundscape:", 1)
+	}
+	if q.Width, q.Height, err = store.FrameSize(l.project.Aspect); err != nil {
+		return
+	}
+	if q.Images, err = p.blobs(pr.Pictures); err != nil {
+		return
+	}
+	if q.Audio, err = p.blobs(pr.Voices); err != nil {
+		return
+	}
+	f, err := p.media(ctx, r, l, q, filepath.Join("takes", l.take.ShotID), fmt.Sprintf("take-%d", l.take.Number))
+	if err != nil {
+		return
+	}
+	return queue.Result{Output: map[string]any{"file": f.Name, "seed": q.Seed, "frames": q.Frames, "width": q.Width, "height": q.Height}, Apply: func(t *store.T) error {
+		if err := t.InsertFile(l.project.ID, f); err != nil {
+			return err
+		}
+		k, err := t.Take(l.take.ID)
+		if err != nil {
+			return err
+		}
+		k.Media, k.Prompt, k.Status = &f, q.Prompt, domain.TakeReviewing
+		return t.SaveTake(k)
+	}}, nil
+}
+
+// frames returns stills from the take, two per second.
+func (p *Pipeline) frames(ctx context.Context, f domain.AssetFile) ([]adapter.Blob, error) {
+	if strings.HasPrefix(f.Mime, "image/") { // the practice model makes a still
+		return p.blobs([]domain.AssetFile{f})
+	}
+	dir, err := os.MkdirTemp("", "studio-frames-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(dir)
+	c := exec.CommandContext(ctx, "ffmpeg", "-v", "error", "-nostdin", "-protocol_whitelist", "file", "-i", p.S.Abs(f), "-vf", "fps=2,scale='min(896,iw)':-2", "-q:v", "3", filepath.Join(dir, "%03d.jpg"))
+	if out, err := c.CombinedOutput(); err != nil {
+		return nil, fmt.Errorf("take frames from the video: %w: %.300s", err, out)
+	}
+	names, _ := filepath.Glob(filepath.Join(dir, "*.jpg"))
+	if len(names) == 0 {
+		return nil, errors.New("the video has no frames")
+	}
+	slices.Sort(names)
+	out := []adapter.Blob{}
+	for _, n := range names {
+		b, err := os.ReadFile(n)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, adapter.Blob{Mime: "image/jpeg", Data: b})
+	}
+	return out, nil
+}
+
+type Review struct {
+	PeopleCount   int    `json:"people_count"`
+	People        []any  `json:"people"`
+	Clothes       string `json:"clothes"`
+	ReadableText  []any  `json:"readable_text"`
+	Malformed     []spot `json:"malformed"`
+	SuddenChanges []spot `json:"sudden_changes"`
+}
+type spot struct {
+	What    string `json:"what"`
+	Where   string `json:"where"`
+	Problem string `json:"problem"`
+}
+
+func (p *Pipeline) review(ctx context.Context, r queue.Run) (res queue.Result, err error) {
+	l, err := p.load(ctx, r.Job)
+	if err != nil {
+		return
+	}
+	fr, err := p.frames(ctx, *l.take.Media)
+	if err != nil {
+		return
+	}
+	s := typ("string")
+	sp := arr(obj(map[string]any{"what": s, "where": s, "problem": s}))
+	// The reviewer isn't told what was asked for: that would invite it to see it.
+	x, err := chat[Review](ctx, l, adapter.ChatRequest{Images: fr, User: "Describe these frames.", Schema: obj(map[string]any{
+		"people_count": typ("integer"), "people": arr(obj(map[string]any{"position": s, "visible_part": s, "clothes": s})),
+		"clothes": s, "readable_text": arr(s), "malformed": sp, "sudden_changes": sp})})
+	return queue.Result{Output: x}, err
+}
+
+type RuleCheck struct {
+	Rule   int    `json:"rule"`
+	Seen   string `json:"seen"`
+	Answer string `json:"answer"`
+}
+type ruleOutput struct {
+	Rules  []string    `json:"rules"`
+	Checks []RuleCheck `json:"checks"`
+}
+
+func (p *Pipeline) rules(ctx context.Context, r queue.Run) (res queue.Result, err error) {
+	l, err := p.load(ctx, r.Job)
+	if err != nil {
+		return
+	}
+	out := ruleOutput{Rules: []string{}, Checks: []RuleCheck{}}
+	var q strings.Builder
+	for _, x := range l.refs {
+		for _, rule := range x.Version.Rules {
+			out.Rules = append(out.Rules, x.Item.Name+": "+rule)
+			fmt.Fprintf(&q, "%d. %s: %s\n", len(out.Rules), x.Item.Name, rule)
+		}
+	}
+	if len(out.Rules) == 0 {
+		return queue.Result{Output: out}, nil
+	}
+	fr, err := p.frames(ctx, *l.take.Media)
+	if err != nil {
+		return
+	}
+	a, err := chat[ruleOutput](ctx, l, adapter.ChatRequest{Images: fr, User: "Check each statement:\n" + q.String(), Schema: obj(map[string]any{
+		"checks": arr(obj(map[string]any{"rule": typ("integer"), "seen": typ("string"), "answer": enum("yes", "no", "cannot_tell")}))})})
+	if err != nil {
+		return
+	}
+	got := map[int]bool{}
+	for _, c := range a.Checks {
+		if c.Rule < 1 || c.Rule > len(out.Rules) || got[c.Rule] {
+			return res, fmt.Errorf("the answer names rule %d twice or outside the list", c.Rule)
+		}
+		got[c.Rule] = true
+	}
+	if len(got) != len(out.Rules) {
+		return res, fmt.Errorf("the answer covers %d of %d rules", len(got), len(out.Rules))
+	}
+	out.Checks = a.Checks
+	return queue.Result{Output: out}, nil
+}
+
+// Judge is the only place that turns observations into a verdict. It is plain code on purpose.
+func Judge(people int, v Review, rl ruleOutput) []domain.Finding {
+	out := []domain.Finding{}
+	add := func(code, sev, src, f string, a ...any) {
+		out = append(out, domain.Finding{Code: code, Severity: sev, Source: src, Detail: fmt.Sprintf(f, a...)})
+	}
+	if v.PeopleCount != people {
+		add("R-PEOPLE", domain.SeverityFail, "reviewer", "The shot has %d people, and the reviewer saw %d.", people, v.PeopleCount)
+	}
+	for _, m := range v.Malformed {
+		add("R-MALFORMED", domain.SeverityFail, "reviewer", "%s (%s): %s", m.What, m.Where, m.Problem)
+	}
+	for _, m := range v.SuddenChanges { // real cuts in the action land here too, so this only warns
+		add("R-CHANGE", domain.SeverityWarn, "reviewer", "%s (%s): %s", m.What, m.Where, m.Problem)
+	}
+	for _, c := range rl.Checks {
+		if c.Answer == "no" {
+			add("L-RULE", domain.SeverityFail, "rule checker", "%s Seen: %s", sentence(rl.Rules[c.Rule-1]), c.Seen)
+		}
+	}
+	return out
+}
+
+func (p *Pipeline) decide(ctx context.Context, r queue.Run) (res queue.Result, err error) {
+	l, err := p.load(ctx, r.Job)
+	if err != nil {
+		return
+	}
+	var v Review
+	var rl ruleOutput
+	err = p.S.Do(ctx, func(t *store.T) error {
+		for _, d := range r.Job.DependsOn {
+			j, err := t.Job(d)
+			if err != nil {
+				return err
+			}
+			var dst any = &v
+			if j.Type == "rules" {
+				dst = &rl
+			}
+			if err := json.Unmarshal(j.Output, dst); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return
+	}
+	people := 0
+	for _, x := range l.refs {
+		if x.Item.Kind == domain.KindCharacter {
+			people++
+		}
+	}
+	find := Judge(people, v, rl)
+	fails := slices.ContainsFunc(find, func(f domain.Finding) bool { return f.Severity == domain.SeverityFail })
+	next := "ask_you"
+	if fails && l.take.Round < MaxRounds {
+		next = "repair"
+	}
+	return queue.Result{Output: map[string]any{"passed": !fails, "findings": find, "next": next, "round": l.take.Round}, Apply: func(t *store.T) error {
+		k, err := t.Take(l.take.ID)
+		if err != nil {
+			return err
+		}
+		k.Findings, k.Status = append(k.Findings, find...), domain.TakePassed
+		if fails {
+			k.Status = domain.TakeRejected
+		}
+		if err := t.SaveTake(k); err != nil {
+			return err
+		}
+		s, err := t.Shot(k.ShotID)
+		if err != nil {
+			return err
+		}
+		if next == "repair" {
+			_, err := p.enqueueRepair(t, s, k, k.Round+1, When{Priority: r.Job.Priority})
+			return err
+		}
+		return t.SetShotStatus(s.ID, domain.ShotNeedsYou, s.ApprovedTakeID)
+	}}, nil
+}
+
+type Fix struct {
+	Field string `json:"field"`
+	Value string `json:"value"`
+	Why   string `json:"why"`
+}
+
+// apply changes one field. An unusable answer still gives a new take, with only a new seed.
+func (f *Fix) apply(s domain.ShotSpec) domain.ShotSpec {
+	field := map[string]*string{"action": &s.Action, "framing": &s.Framing, "camera": &s.Camera, "sound": &s.Sound}[f.Field]
+	v := strings.TrimSpace(f.Value)
+	if field == nil || v == "" || v == *field || negation.MatchString(v) {
+		if f.Field != "seed" {
+			f.Why = "The suggested change couldn't be used, so only the seed changed."
+		}
+		f.Field, f.Value = "seed", ""
+		return s
+	}
+	*field = v
+	return s
+}
+
+func (f Fix) String() string {
+	if f.Field == "seed" {
+		return "New seed, same wording. " + f.Why
+	}
+	return fmt.Sprintf("Changed the %s to %q. %s", f.Field, f.Value, f.Why)
+}
+
+func (p *Pipeline) repair(ctx context.Context, r queue.Run) (res queue.Result, err error) {
+	l, err := p.load(ctx, r.Job)
+	if err != nil {
+		return
+	}
+	var in repairInput
+	if err = json.Unmarshal(r.Job.Input, &in); err != nil {
+		return
+	}
+	k := l.take
+	var q strings.Builder
+	fmt.Fprintf(&q, "Current shot:\naction: %s\nframing: %s\ncamera: %s\nsound: %s\n\nFindings:\n", k.Spec.Action, k.Spec.Framing, k.Spec.Camera, k.Spec.Sound)
+	for _, f := range k.Findings {
+		if f.Severity == domain.SeverityFail {
+			fmt.Fprintf(&q, "- %s\n", f.Detail)
+		}
+	}
+	if k.Change != "" {
+		fmt.Fprintf(&q, "\nThe previous change, which was not enough: %s\n", k.Change)
+	}
+	fix, err := chat[Fix](ctx, l, adapter.ChatRequest{User: q.String(), Schema: obj(map[string]any{"field": enum("action", "framing", "camera", "sound", "seed"), "value": typ("string"), "why": typ("string")})})
+	if err != nil {
+		return
+	}
+	spec, sd := k.Spec, k.Seed
+	spec = fix.apply(spec)
+	if fix.Field == "seed" {
+		sd = seed()
+	}
+	return queue.Result{Output: fix, Apply: func(t *store.T) error {
+		s, err := t.Shot(k.ShotID)
+		if err != nil {
+			return err
+		}
+		_, err = p.startTake(t, s, domain.Take{ShotID: s.ID, Round: in.Round, Seed: sd, Change: fix.String(), Spec: spec}, When{Priority: r.Job.Priority})
+		return err
+	}}, nil
+}
+
+// --- Library and story steps
+
+type referenceInput struct {
+	Role   string `json:"role"`
+	Prompt string `json:"prompt"`
+}
+
+func (p *Pipeline) Generate(t *store.T, itemID, role, prompt string, w When) (domain.Job, error) {
+	i, err := t.Item(itemID)
+	if err != nil {
+		return domain.Job{}, err
+	}
+	if role == "audio" || !slices.Contains(domain.FileRoles, role) {
+		return domain.Job{}, domain.Bad("Choose which picture to make: front, side, back, full, detail or other.")
+	}
+	if i.Kind == domain.KindVoice || i.Kind == domain.KindSound {
+		return domain.Job{}, domain.Bad("%s is sound. Upload a sound file instead.", i.Name)
+	}
+	if i.Latest.Description == "" && strings.TrimSpace(prompt) == "" {
+		return domain.Job{}, domain.Bad("Describe %s before you generate a picture.", i.Name)
+	}
+	return t.Enqueue(store.NewJob{ProjectID: i.ProjectID, ItemID: itemID, Type: "reference", Agent: domain.RoleCasting, Title: fmt.Sprintf("Make %s picture: %s", role, i.Name), Priority: w.Priority, RunAfter: w.RunAfter, Input: referenceInput{role, prompt}})
+}
+
+var viewText = map[string]string{
+	"front": "Front view, chest-up, facing the camera", "side": "Three-quarter view from the side, waist-up", "back": "Seen from behind",
+	"full": "Full-length view, everything from top to bottom in frame", "detail": "Close-up of the most distinctive detail", "other": "Clear overall view",
+}
+
+func (p *Pipeline) reference(ctx context.Context, r queue.Run) (res queue.Result, err error) {
+	l, err := p.load(ctx, r.Job)
+	if err != nil {
+		return
+	}
+	var in referenceInput
+	if err = json.Unmarshal(r.Job.Input, &in); err != nil {
+		return
+	}
+	var item domain.LibraryItem
+	var parent *domain.LibraryItem
+	err = p.S.Do(ctx, func(t *store.T) (err error) {
+		if item, err = t.Item(*r.Job.ItemID); err == nil && item.ParentID != nil {
+			var x domain.LibraryItem
+			x, err = t.Item(*item.ParentID)
+			parent = &x
+		}
+		return
+	})
+	if err != nil {
+		return
+	}
+	pick := func(v domain.ItemVersion, max int) []domain.AssetFile {
+		fs := slices.DeleteFunc(slices.Clone(v.Files), func(f domain.AssetFile) bool { return !strings.HasPrefix(f.Mime, "image/") })
+		slices.SortStableFunc(fs, func(a, b domain.AssetFile) int { return roleRank[a.Role] - roleRank[b.Role] })
+		return fs[:min(len(fs), max)]
+	}
+	own := pick(item.Latest, 2)
+	files := slices.Clone(own)
+	view := viewText[in.Role]
+	if item.Kind == domain.KindPlace && in.Role == "front" {
+		view = "Wide view of the whole place, empty of people"
+	}
+	var q strings.Builder
+	if len(own) > 0 {
+		q.WriteString("The same subject as in <Picture 1>, identical in every detail. ")
+	}
+	desc := noStop(item.Latest.Description)
+	if parent != nil && (item.Kind == domain.KindOutfit || item.Kind == domain.KindJewellery) {
+		pv := parent.Latest
+		if parent.Approved != nil {
+			pv = *parent.Approved
+		}
+		if pp := pick(pv, 1); len(pp) > 0 {
+			files = append(files, pp...)
+			fmt.Fprintf(&q, "The person from <Picture %d>, with the same face and hair, wearing ", len(files))
+		} else {
+			q.WriteString(noStop(pv.Description) + ", wearing ")
+		}
+	}
+	q.WriteString(desc + ". " + view + ". ")
+	if s := strings.TrimSpace(in.Prompt); s != "" {
+		q.WriteString(sentence(s) + " ")
+	}
+	if item.Kind == domain.KindPlace {
+		q.WriteString(sentence(l.project.Style))
+	} else {
+		q.WriteString(l.agent.Instructions)
+	}
+	m := adapter.MediaRequest{Kind: "image", Prompt: strings.TrimSpace(q.String()), Width: 1536, Height: 2048, Seed: seed()}
+	if item.Kind == domain.KindPlace {
+		m.Width, m.Height = 2048, 1152
+	}
+	if m.Images, err = p.blobs(files); err != nil {
+		return
+	}
+	f, err := p.media(ctx, r, l, m, filepath.Join("library", store.Slug(item.Kind+"-"+item.Name)), in.Role)
+	if err != nil {
+		return
+	}
+	return queue.Result{Output: map[string]any{"prompt": m.Prompt, "seed": m.Seed, "file": f.Name}, Apply: func(t *store.T) error {
+		_, err := t.AttachFile(item.ID, in.Role, f)
+		return err
+	}}, nil
+}
+
+type writeInput struct {
+	SceneID string `json:"scene_id"`
+	Brief   string `json:"brief"`
+	Shots   int    `json:"shots"`
+}
+
+func (p *Pipeline) Write(t *store.T, sceneID, brief string, shots int, w When) (domain.Job, error) {
+	s, err := t.Scene(sceneID)
+	if err != nil {
+		return domain.Job{}, err
+	}
+	if strings.TrimSpace(brief) == "" {
+		return domain.Job{}, domain.Bad("Tell the writer what happens in this scene.")
+	}
+	if shots < 0 || shots > 20 {
+		return domain.Job{}, domain.Bad("The writer makes up to 20 shots at a time.")
+	}
+	proj, err := t.SceneProject(sceneID)
+	if err != nil {
+		return domain.Job{}, err
+	}
+	return t.Enqueue(store.NewJob{ProjectID: proj.ID, Type: "write", Agent: domain.RoleWriter, Title: "Write shots: " + s.Title, Priority: w.Priority, RunAfter: w.RunAfter, Input: writeInput{sceneID, brief, shots}})
+}
+
+type written struct {
+	Shots []struct {
+		Title     string  `json:"title"`
+		Action    string  `json:"action"`
+		Framing   string  `json:"framing"`
+		Camera    string  `json:"camera"`
+		Sound     string  `json:"sound"`
+		DurationS float64 `json:"duration_s"`
+		Dialogue  []struct {
+			Speaker string `json:"speaker"`
+			Line    string `json:"line"`
+			Manner  string `json:"manner"`
+		} `json:"dialogue"`
+		Items []string `json:"items"`
+	} `json:"shots"`
+}
+
+func (p *Pipeline) write(ctx context.Context, r queue.Run) (res queue.Result, err error) {
+	l, err := p.load(ctx, r.Job)
+	if err != nil {
+		return
+	}
+	var in writeInput
+	if err = json.Unmarshal(r.Job.Input, &in); err != nil {
+		return
+	}
+	var scene domain.Scene
+	var items []domain.LibraryItem
+	var before []domain.Shot
+	err = p.S.Do(ctx, func(t *store.T) (err error) {
+		if scene, err = t.Scene(in.SceneID); err != nil {
+			return
+		}
+		if before, err = t.Shots(in.SceneID); err != nil {
+			return
+		}
+		all, err := t.Items(l.project.ID, "")
+		for _, i := range all {
+			if i.Approved != nil {
+				items = append(items, i)
+			}
+		}
+		return
+	})
+	if err != nil {
+		return
+	}
+	byName, names := map[string]domain.LibraryItem{}, []string{}
+	var q strings.Builder
+	fmt.Fprintf(&q, "Project: %s\n%s\n\nScene: %s\n%s\n\nLibrary items you can use:\n", l.project.Name, l.project.Description, scene.Title, scene.Description)
+	for _, i := range items {
+		n := i.Name
+		if _, dup := byName[strings.ToLower(n)]; dup { // names are unique per kind only
+			n += " (" + i.Kind + ")"
+		}
+		byName[strings.ToLower(n)] = i
+		names = append(names, n)
+		fmt.Fprintf(&q, "- %s: %s\n", i.Kind, n)
+	}
+	if len(before) > 0 {
+		q.WriteString("\nShots already in this scene:\n")
+		for _, s := range before {
+			fmt.Fprintf(&q, "- %s: %s\n", s.Title, s.Spec.Action)
+		}
+	}
+	fmt.Fprintf(&q, "\nBrief: %s\n", in.Brief)
+	if in.Shots > 0 {
+		fmt.Fprintf(&q, "Write exactly %d shots.\n", in.Shots)
+	}
+	s, item := typ("string"), typ("string")
+	if len(names) > 0 {
+		item = enum(names...)
+	}
+	w, err := chat[written](ctx, l, adapter.ChatRequest{User: q.String(), Schema: obj(map[string]any{"shots": arr(obj(map[string]any{
+		"title": s, "action": s, "framing": s, "camera": s, "sound": s, "duration_s": map[string]any{"type": "number", "minimum": 4, "maximum": 15},
+		"dialogue": arr(obj(map[string]any{"speaker": item, "line": s, "manner": s})), "items": arr(item)}))})})
+	if err != nil {
+		return
+	}
+	if len(w.Shots) == 0 {
+		return res, errors.New("the writer sent no shots")
+	}
+	out := map[string]any{"answer": w}
+	return queue.Result{Output: out, Apply: func(t *store.T) error {
+		unknown, made := []string{}, []string{}
+		for _, x := range w.Shots {
+			spec := domain.ShotSpec{Action: x.Action, Framing: x.Framing, Camera: x.Camera, Sound: x.Sound, DurationS: min(max(x.DurationS, 4), 15)}
+			ids := []string{}
+			use := func(n string) (domain.LibraryItem, bool) {
+				i, ok := byName[strings.ToLower(strings.TrimSpace(n))]
+				if !ok {
+					unknown = append(unknown, n)
+				} else if !slices.Contains(ids, i.ID) {
+					ids = append(ids, i.ID)
+				}
+				return i, ok
+			}
+			for _, n := range x.Items {
+				use(n)
+			}
+			for _, d := range x.Dialogue {
+				if i, ok := use(d.Speaker); ok && i.Kind == domain.KindCharacter && strings.TrimSpace(d.Line) != "" {
+					spec.Dialogue = append(spec.Dialogue, domain.DialogueLine{SpeakerItemID: i.ID, Line: d.Line, Manner: d.Manner})
+					for _, v := range items { // the character's voice comes along with the line
+						if v.Kind == domain.KindVoice && v.ParentID != nil && *v.ParentID == i.ID {
+							if !slices.Contains(ids, v.ID) {
+								ids = append(ids, v.ID)
+							}
+						}
+					}
+				}
+			}
+			title := x.Title
+			if strings.TrimSpace(title) == "" {
+				title = "Untitled shot"
+			}
+			sh, err := t.CreateShot(in.SceneID, title, spec, ids)
+			if err != nil {
+				return err
+			}
+			made = append(made, sh.ID)
+		}
+		out["shot_ids"], out["unknown_items"] = made, unknown
+		return nil
+	}}, nil
+}

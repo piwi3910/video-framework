@@ -1,0 +1,49 @@
+# API
+
+JSON over HTTP under `/api`. Types: [`web/src/api/types.ts`](../web/src/api/types.ts).
+Lists return plain arrays. Creates return 201 and the object. Deletes return 204.
+Errors return `ApiError`: 400 bad input, 404 not found, 409 not allowed in the current state.
+PATCH changes only the fields sent.
+
+| Method and path | Body | Returns |
+| --- | --- | --- |
+| GET, POST `/projects` | name, description?, style?, aspect?, language? | Project |
+| GET, PATCH `/projects/{id}` | same fields | Project |
+| GET `/projects/{id}/items?kind=` | | LibraryItem[] |
+| POST `/projects/{id}/items` | kind, name, parent_id?, description?, rules? | LibraryItem (version 1, draft) |
+| GET, PATCH `/items/{id}` | name?, parent_id?, description?, rules?, note? | LibraryItem. A content change to an approved item starts a new draft that copies its files |
+| GET `/items/{id}/versions` | | ItemVersion[], newest first |
+| POST `/items/{id}/files` | multipart: `file`, `role` | LibraryItem |
+| DELETE `/items/{id}/files/{fileId}` | | LibraryItem |
+| POST `/items/{id}/approve` | | LibraryItem. 409 without a description |
+| POST `/items/{id}/generate` | role, prompt?, priority?, run_after? | Job. The casting agent makes a reference picture and adds it to the draft |
+| GET, POST `/projects/{id}/episodes` | title, synopsis? | Episode |
+| GET, PATCH `/episodes/{id}` | title?, synopsis? | Episode |
+| GET, POST `/episodes/{id}/scenes` | title, description? | Scene |
+| GET, PATCH `/scenes/{id}` | title?, description? | Scene |
+| POST `/scenes/{id}/write` | brief, shots?, priority?, run_after? | Job. The writer adds draft shots |
+| GET, POST `/scenes/{id}/shots` | title, spec?, item_ids? | Shot |
+| GET, PATCH `/shots/{id}` | title?, spec?, item_ids? | Shot. `item_ids` pins each item's approved version |
+| POST `/shots/{id}/update-refs` | | Shot, re-pinned to the newest approved versions |
+| POST `/shots/{id}/run` | priority?, run_after? | Job[]. 409 while the shot is working |
+| POST `/scenes/{id}/run` | priority?, run_after? | Job[] for every draft or needs_you shot |
+| GET `/shots/{id}/takes` | | Take[], newest first |
+| POST `/takes/{id}/approve` | | Shot |
+| POST `/takes/{id}/reject` | reason | Job[]. Starts a new take that changes one thing |
+| GET `/jobs?project_id=&shot_id=&status=&limit=` | | Job[], newest first |
+| GET `/jobs/{id}` | | Job |
+| PATCH `/jobs/{id}` | priority?, run_after? | Job. Only while waiting, ready or paused |
+| POST `/jobs/{id}/{pause,resume,cancel,retry}` | | Job. Cancel also cancels the jobs that depend on it |
+| GET `/queue` | | QueueState |
+| POST `/queue/{pause,resume}` | | QueueState. Running jobs finish |
+| GET, POST `/pools`; PATCH, DELETE `/pools/{id}` | name, slots | Pool |
+| GET, POST `/models`; PATCH, DELETE `/models/{id}` | Model fields except id | Model |
+| POST `/models/{id}/test` | | `{ok, detail, ms}` |
+| GET `/agents`; PATCH `/agents/{role}` | model_id?, instructions?, max_attempts? | Agent |
+| GET `/projects/{id}/agents` | | AgentOverride[] |
+| PUT `/projects/{id}/agents/{role}` | model_id, instructions (null = inherit) | AgentOverride |
+| GET `/files/{id}` | | the file, with range support |
+| GET `/events` | | Server-sent events; `data:` is a ChangeEvent. Refetch what changed |
+
+An agent only accepts a model with the capability it `needs` (400 otherwise).
+API keys are never sent or stored: `options.api_key_env` names an environment variable on the server.

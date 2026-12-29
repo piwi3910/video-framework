@@ -1,0 +1,122 @@
+package pipeline
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/piwi3910/video-framework/internal/domain"
+)
+
+func item(id, kind, name, desc string, parent *string, files ...string) RefItem {
+	v := domain.ItemVersion{ID: "v" + id, Description: desc}
+	for i, r := range files {
+		m := "image/png"
+		if r == "audio" {
+			m = "audio/flac"
+		}
+		v.Files = append(v.Files, domain.AssetFile{ID: fmt.Sprint(id, i), Role: r, Mime: m})
+	}
+	return RefItem{domain.LibraryItem{ID: id, Kind: kind, Name: name, ParentID: parent}, v}
+}
+
+func codes(p Prompt) (s string) {
+	for _, w := range p.Warnings {
+		s += w.Code + " "
+	}
+	return
+}
+
+func TestPromptNumbersMatchTheReferences(t *testing.T) {
+	c := "c"
+	refs := []RefItem{
+		item("k", domain.KindPlace, "Kitchen", "a small bright kitchen", nil, "front"),
+		item("o", domain.KindOutfit, "Work clothes", "a waist-length navy jacket.", &c, "full"),
+		item("c", domain.KindCharacter, "Vanessa", "a woman with dark wavy hair", nil, "side", "front"),
+		item("v", domain.KindVoice, "Vanessa voice", "a low, husky voice", &c, "audio"),
+	}
+	spec := domain.ShotSpec{Action: "She looks up", Framing: "Close-up", Dialogue: []domain.DialogueLine{{SpeakerItemID: "c", Line: "You never asked me.", Manner: "says quietly"}}}
+	p, err := BuildPrompt(domain.Project{Language: "English"}, spec, refs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := []string{}
+	for _, f := range p.Pictures {
+		ids = append(ids, f.ID)
+	}
+	// front before side; the outfit sits between them in the list, so the numbers in the text must follow the list
+	if got := strings.Join(ids, ","); got != "c1,c0,o0,k0" {
+		t.Fatalf("pictures: %s", got)
+	}
+	for _, want := range []string{
+		"<Subject 1> is the person in Picture 1 and Picture 2: a woman with dark wavy hair, wearing a waist-length navy jacket as in Picture 3.",
+		"<Subject 2> is the place in Picture 4: a small bright kitchen.",
+		"<Audio 1> (audio): reference — vocal timbre and accent of <Subject 1>",
+		"<Subject 1> with a low, husky voice (S1) says quietly: <d>[English] You never asked me.</d> Then the lips close",
+		"non_diegetic_music:\nN/A",
+	} {
+		if !strings.Contains(p.Text, want) {
+			t.Errorf("missing %q in\n%s", want, p.Text)
+		}
+	}
+	if codes(p) != "" { // "never" is in the spoken line, which is fine
+		t.Errorf("warnings: %v", p.Warnings)
+	}
+}
+
+func TestPromptWarnings(t *testing.T) {
+	refs := []RefItem{}
+	for i := range 6 {
+		refs = append(refs, item(fmt.Sprint(i), domain.KindProp, fmt.Sprint("Prop ", i), "a thing", nil, "front", "side"))
+	}
+	p, err := BuildPrompt(domain.Project{}, domain.ShotSpec{Action: "She holds back tears", Framing: "Wide"}, refs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Pictures) != maxPictures || len(p.LeftOut) != 3 || codes(p) != "P-NEGATION P-REFS " {
+		t.Fatalf("%d pictures, %v, %s", len(p.Pictures), p.LeftOut, codes(p))
+	}
+	seen := map[string]bool{}
+	for _, f := range p.Pictures {
+		seen[f.ID[:1]] = true
+	}
+	if len(seen) != 6 {
+		t.Fatal("every item gets a picture before any gets two")
+	}
+	if _, err := BuildPrompt(domain.Project{}, domain.ShotSpec{}, nil); err == nil {
+		t.Fatal("a shot without an action must not run")
+	}
+}
+
+func TestFrames(t *testing.T) {
+	for s, want := range map[float64]int{5: 124, 4: 107, 15: 362} {
+		if got := Frames(s); got != want {
+			t.Errorf("%v s: got %d, want %d", s, got, want)
+		}
+	}
+}
+
+func TestFixChangesOneFieldOrTheSeed(t *testing.T) {
+	was := domain.ShotSpec{Action: "a", Framing: "b"}
+	f := Fix{Field: "framing", Value: "Close-up"}
+	if s := f.apply(was); s.Framing != "Close-up" || s.Action != "a" {
+		t.Fatal(s)
+	}
+	for _, f := range []Fix{{Field: "framing", Value: "no hands"}, {Field: "action", Value: " "}, {Field: "dialogue", Value: "x"}, {Field: "seed"}} {
+		if s := f.apply(was); s.Framing != "b" || s.Action != "a" || f.Field != "seed" {
+			t.Fatal(f, s)
+		}
+	}
+}
+
+func TestJudge(t *testing.T) {
+	r := ruleOutput{Rules: []string{"V: jacket ends at the waist", "V: hair is dark"}, Checks: []RuleCheck{{1, "a long coat", "no"}, {2, "", "cannot_tell"}}}
+	f := Judge(1, Review{PeopleCount: 2, SuddenChanges: []spot{{What: "tears"}}}, r)
+	got := ""
+	for _, x := range f {
+		got += x.Code + ":" + x.Severity + " "
+	}
+	if got != "R-PEOPLE:fail R-CHANGE:warn L-RULE:fail " {
+		t.Fatal(got)
+	}
+}

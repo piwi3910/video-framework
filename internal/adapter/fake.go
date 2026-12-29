@@ -1,0 +1,124 @@
+package adapter
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"hash/fnv"
+	"image"
+	"image/color"
+	"image/png"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/piwi3910/video-framework/internal/domain"
+)
+
+// Fake is the practice model: it needs no GPU and always answers the same way.
+// Its first take of a run fails review, so the repair step can be seen working.
+type Fake struct{}
+
+func (Fake) wait(ctx context.Context, m domain.Model, p Progress) error {
+	d := time.Duration(optFloat(m, "delay_ms", 0)) * time.Millisecond
+	for i := range 10 {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(d / 10):
+		}
+		if p != nil && d > 0 {
+			p(float64(i+1)/10, "")
+		}
+	}
+	return nil
+}
+
+var ruleLine = regexp.MustCompile(`(?m)^(\d+)\. `)
+var itemLine = regexp.MustCompile(`(?m)^- (\w+): (.+)$`)
+
+func (f Fake) Chat(ctx context.Context, m domain.Model, r ChatRequest) (json.RawMessage, error) {
+	if err := f.wait(ctx, m, nil); err != nil {
+		return nil, err
+	}
+	var out any
+	switch r.Role {
+	case domain.RoleWriter:
+		items, who := []string{}, ""
+		for _, x := range itemLine.FindAllStringSubmatch(r.User, -1) {
+			items = append(items, x[2])
+			if x[1] == domain.KindCharacter && who == "" {
+				who = x[2]
+			}
+		}
+		shot := func(title, action, framing, line string) map[string]any {
+			d := []any{}
+			if who != "" && line != "" {
+				d = append(d, map[string]any{"speaker": who, "line": line, "manner": "says quietly"})
+			}
+			return map[string]any{"title": title, "action": action, "framing": framing, "camera": "The camera holds still.", "sound": "Quiet room tone.", "duration_s": 5, "dialogue": d, "items": items}
+		}
+		out = map[string]any{"shots": []any{shot("Arrival", "She opens the door and steps inside.", "Wide shot at eye level", ""), shot("The line", "She stops and looks up.", "Close-up at eye level", "I told you I would come back.")}}
+	case domain.RoleReviewer:
+		bad := []any{}
+		if v, _ := m.Options["fail_first_take"].(bool); v && r.Round == 1 {
+			bad = append(bad, map[string]any{"what": "left hand", "where": "lower right", "problem": "six fingers"})
+		}
+		n := 1
+		if v, ok := m.Options["people"].(float64); ok {
+			n = int(v)
+		}
+		out = map[string]any{"people_count": n, "people": []any{}, "clothes": "a navy jacket that ends at the waist", "readable_text": []any{}, "malformed": bad, "sudden_changes": []any{}}
+	case domain.RoleRuleChecker:
+		c := []any{}
+		for _, x := range ruleLine.FindAllStringSubmatch(r.User, -1) {
+			var n int
+			fmt.Sscan(x[1], &n)
+			c = append(c, map[string]any{"rule": n, "seen": "it is as described", "answer": "yes"})
+		}
+		out = map[string]any{"checks": c}
+	case domain.RoleRepair:
+		out = map[string]any{"field": "framing", "value": "Close-up at eye level, hands resting on the table", "why": "Keeps both hands still and in view."}
+	default:
+		return nil, fmt.Errorf("the practice model has no answer for %s", r.Role)
+	}
+	return json.Marshal(out)
+}
+
+func (f Fake) Media(ctx context.Context, m domain.Model, r MediaRequest, _ string, p Progress) (Blob, error) {
+	if err := f.wait(ctx, m, p); err != nil {
+		return Blob{}, err
+	}
+	h := fnv.New32a()
+	fmt.Fprint(h, r.Prompt, r.Seed)
+	s := h.Sum32()
+	w, ht := max(r.Width/4, 16), max(r.Height/4, 16)
+	img := image.NewRGBA(image.Rect(0, 0, w, ht))
+	base := color.RGBA{uint8(40 + s%80), uint8(50 + s>>8%80), uint8(80 + s>>16%100), 255}
+	cx, cy, rad := w/2+int(s%40)-20, ht*2/5, ht/6
+	for y := range ht {
+		for x := range w {
+			c := base
+			dx, dy := x-cx, y-cy
+			switch {
+			case dx*dx+dy*dy < rad*rad: // head
+				c = color.RGBA{214, 180, 156, 255}
+			case y > cy+rad && dx*dx < (y-cy)*(y-cy)/2: // shoulders
+				c = color.RGBA{38, 58, 96, 255}
+			case y > ht*4/5:
+				c = color.RGBA{base.R / 2, base.G / 2, base.B / 2, 255}
+			}
+			img.SetRGBA(x, y, c)
+		}
+	}
+	var b bytes.Buffer
+	if err := png.Encode(&b, img); err != nil {
+		return Blob{}, err
+	}
+	return Blob{"image/png", b.Bytes()}, nil
+}
+
+func (Fake) Test(context.Context, domain.Model) (string, error) {
+	return strings.TrimSpace("The practice model is ready. It makes placeholder pictures, not real renders."), nil
+}

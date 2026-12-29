@@ -1,0 +1,259 @@
+package pipeline
+
+import (
+	"fmt"
+	"math"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/piwi3910/video-framework/internal/domain"
+)
+
+// Reference limits of MiniMax H3.
+const (
+	maxPictures = 9
+	maxVoices   = 3
+)
+
+// RefItem is a pinned library item, with its parent and the voice that belongs to it.
+type RefItem struct {
+	Item    domain.LibraryItem
+	Version domain.ItemVersion
+}
+
+type Prompt struct {
+	Text     string             `json:"prompt"`
+	Pictures []domain.AssetFile `json:"pictures"`
+	Voices   []domain.AssetFile `json:"voices"`
+	LeftOut  []string           `json:"left_out"`
+	Warnings []domain.Finding   `json:"-"`
+}
+
+var kindRank = map[string]int{domain.KindCharacter: 0, domain.KindOutfit: 1, domain.KindPlace: 2, domain.KindJewellery: 3, domain.KindProp: 4, domain.KindStyle: 5}
+var roleRank = map[string]int{"front": 0, "full": 1, "side": 2, "detail": 3, "back": 4, "other": 5}
+
+// Naming something draws it, so "no scars" adds scars. In our tests "holds back tears" drew tears.
+var negation = regexp.MustCompile(`(?i)\b(no|not|never|without|avoid|avoids|don't|doesn't|isn't|aren't|(?:holds?|holding|fights?|fighting) back)\b[^.,;]*`)
+
+// Frames converts seconds to H3's allowed lengths: 17k+5 frames at 24 fps, rounded up.
+func Frames(seconds float64) int {
+	k := int(math.Ceil((math.Round(seconds*24) - 5) / 17))
+	return 17*k + 5
+}
+
+func sentence(s string) string {
+	s = strings.TrimSpace(s)
+	if s != "" && !strings.ContainsAny(s[len(s)-1:], ".!?") {
+		s += "."
+	}
+	return s
+}
+
+func noStop(s string) string { return strings.TrimRight(strings.TrimSpace(s), ".") }
+
+// BuildPrompt writes the six-part prompt H3 was trained on. Free-form prompts made it invent words.
+func BuildPrompt(p domain.Project, spec domain.ShotSpec, refs []RefItem) (out Prompt, err error) {
+	out.Pictures, out.Voices, out.LeftOut = []domain.AssetFile{}, []domain.AssetFile{}, []string{}
+	visual := []RefItem{}
+	for _, r := range refs {
+		if _, ok := kindRank[r.Item.Kind]; ok {
+			visual = append(visual, r)
+		}
+	}
+	slices.SortStableFunc(visual, func(a, b RefItem) int { return kindRank[a.Item.Kind] - kindRank[b.Item.Kind] })
+
+	// Hand out the picture slots in rounds, so every item gets one before any gets two.
+	pics := make([][]domain.AssetFile, len(visual))
+	left := make([][]domain.AssetFile, len(visual))
+	for i, r := range visual {
+		for _, f := range r.Version.Files {
+			if strings.HasPrefix(f.Mime, "image/") {
+				left[i] = append(left[i], f)
+			}
+		}
+		slices.SortStableFunc(left[i], func(a, b domain.AssetFile) int { return roleRank[a.Role] - roleRank[b.Role] })
+	}
+	for used, more := 0, true; more; {
+		more = false
+		for i := range left {
+			if len(left[i]) > 0 && used < maxPictures {
+				pics[i], left[i] = append(pics[i], left[i][0]), left[i][1:]
+				used++
+				more = true
+			}
+		}
+	}
+	for i, r := range visual {
+		for _, f := range left[i] {
+			out.LeftOut = append(out.LeftOut, fmt.Sprintf("%s: %s picture", r.Item.Name, f.Role))
+		}
+	}
+
+	// Outfits and jewellery that belong to a character are described as part of that character.
+	owner := map[string]int{}
+	subject := map[string]int{}
+	n := 0
+	for i, r := range visual {
+		if r.Item.ParentID != nil && r.Item.Kind != domain.KindPlace {
+			if j := slices.IndexFunc(visual, func(v RefItem) bool { return v.Item.ID == *r.Item.ParentID }); j >= 0 {
+				owner[r.Item.ID] = j
+				continue
+			}
+		}
+		if r.Item.Kind != domain.KindStyle {
+			n++
+			subject[visual[i].Item.ID] = n
+		}
+	}
+	num := map[int][]string{}
+	for i := range visual {
+		for _, f := range pics[i] {
+			out.Pictures = append(out.Pictures, f)
+			num[i] = append(num[i], fmt.Sprintf("Picture %d", len(out.Pictures)))
+		}
+	}
+	var defs, keep []string
+	style := noStop(p.Style)
+	for i, r := range visual {
+		desc := noStop(r.Version.Description)
+		if r.Item.Kind == domain.KindStyle {
+			if style != "" {
+				style += ". "
+			}
+			style += desc
+			continue
+		}
+		s, ok := subject[r.Item.ID]
+		if !ok {
+			continue
+		}
+		what := map[string]string{domain.KindCharacter: "the person", domain.KindPlace: "the place", domain.KindOutfit: "the clothing", domain.KindJewellery: "the jewellery", domain.KindProp: "the object"}[r.Item.Kind]
+		if len(num[i]) > 0 {
+			what += " in " + strings.Join(num[i], " and ")
+		}
+		line := fmt.Sprintf("<Subject %d> is %s: %s", s, what, desc)
+		for j, o := range visual {
+			if k, ok := owner[o.Item.ID]; ok && k == i {
+				verb := "wearing"
+				if o.Item.Kind == domain.KindProp {
+					verb = "carrying"
+				}
+				line += ", " + verb + " " + noStop(o.Version.Description)
+				if len(num[j]) > 0 {
+					line += " as in " + strings.Join(num[j], " and ")
+				}
+			}
+		}
+		defs = append(defs, line+".")
+		if len(num[i]) > 0 {
+			k := "shape, colours and details all retained"
+			if r.Item.Kind == domain.KindCharacter {
+				k = "face, hairstyle and clothing all retained"
+			}
+			keep = append(keep, fmt.Sprintf("<Subject %d> (image): fully_preserved — %s.", s, k))
+		}
+	}
+
+	// Voices: a voice item under the character, or a sound file on the character itself.
+	voice := map[string]int{}
+	speakers := []string{}
+	for _, d := range spec.Dialogue {
+		if !slices.Contains(speakers, d.SpeakerItemID) {
+			speakers = append(speakers, d.SpeakerItemID)
+		}
+	}
+	manner := map[string]string{}
+	for _, sp := range speakers {
+		for _, r := range refs {
+			own := r.Item.ID == sp
+			child := r.Item.Kind == domain.KindVoice && r.Item.ParentID != nil && *r.Item.ParentID == sp
+			if child {
+				manner[sp] = noStop(r.Version.Description)
+			}
+			if !own && !child {
+				continue
+			}
+			for _, f := range r.Version.Files {
+				if f.Role == "audio" && voice[sp] == 0 && len(out.Voices) < maxVoices {
+					out.Voices = append(out.Voices, f)
+					voice[sp] = len(out.Voices)
+				}
+			}
+		}
+	}
+	for i, sp := range speakers {
+		if v := voice[sp]; v > 0 {
+			keep = append(keep, fmt.Sprintf("<Audio %d> (audio): reference — vocal timbre and accent of <Subject %d>; the spoken words are newly given below.", v, subject[sp]))
+		} else {
+			out.Warnings = append(out.Warnings, domain.Finding{Code: "P-VOICE", Severity: domain.SeverityWarn, Source: "prompt", Detail: fmt.Sprintf("Speaker %d has no voice sample, so the voice can change between shots.", i+1)})
+		}
+	}
+
+	var d strings.Builder
+	d.WriteString("[Shot 1] " + sentence(spec.Framing) + " " + sentence(spec.Action))
+	if spec.Camera != "" {
+		d.WriteString(" " + sentence(spec.Camera))
+	}
+	if style != "" {
+		d.WriteString(" " + sentence(style))
+	}
+	for _, l := range spec.Dialogue {
+		who := fmt.Sprintf("<Subject %d>", subject[l.SpeakerItemID])
+		if m := manner[l.SpeakerItemID]; m != "" {
+			who += " with " + m
+		}
+		how := noStop(l.Manner)
+		if how == "" {
+			how = "says"
+		}
+		i := slices.Index(speakers, l.SpeakerItemID) + 1
+		fmt.Fprintf(&d, " %s (S%d) %s: <d>[%s] %s</d>", who, i, how, p.Language, strings.TrimSpace(l.Line))
+	}
+	if len(spec.Dialogue) > 0 {
+		d.WriteString(" Then the lips close and all movement holds still for one second.")
+	}
+	kind := "text generation"
+	if len(out.Pictures) > 0 {
+		kind = "reference generation"
+	}
+	if len(out.Voices) > 0 {
+		kind += " + audio reference"
+	}
+	if len(keep) == 0 {
+		keep = []string{"N/A"}
+	}
+	if len(defs) == 0 {
+		defs = []string{"N/A"}
+	}
+	sound := sentence(spec.Sound)
+	if sound == "" {
+		sound = "Quiet natural room tone."
+	}
+	out.Text = "subject_definitions:\n" + strings.Join(defs, "\n") +
+		"\n\nsummary:\n" + kind + " — " + sentence(spec.Action) +
+		"\n\nretention_analysis:\n" + strings.Join(keep, "\n") +
+		"\n\ndetailed_description:\n" + strings.Join(strings.Fields(d.String()), " ") +
+		"\n\noverall_soundscape:\n" + sound +
+		"\n\nnon_diegetic_music:\nN/A"
+
+	if strings.TrimSpace(spec.Action) == "" {
+		return out, domain.Bad("Describe the action of this shot before you run it.")
+	}
+	check := func(where, s string) {
+		if m := negation.FindString(s); m != "" {
+			out.Warnings = append(out.Warnings, domain.Finding{Code: "P-NEGATION", Severity: domain.SeverityWarn, Source: "prompt", Detail: fmt.Sprintf("%s says %q. The model tends to draw what it reads, so describe what should be visible.", where, strings.TrimSpace(m))})
+		}
+	}
+	check("The action", spec.Action)
+	check("The framing", spec.Framing)
+	check("The camera", spec.Camera)
+	check("The sound", spec.Sound)
+	for _, r := range visual {
+		check(r.Item.Name, r.Version.Description)
+	}
+	if len(out.LeftOut) > 0 {
+		out.Warnings = append(out.Warnings, domain.Finding{Code: "P-REFS", Severity: domain.SeverityWarn, Source: "prompt", Detail: fmt.Sprintf("The model takes %d pictures, so these were left out: %s.", maxPictures, strings.Join(out.LeftOut, "; "))})
+	}
+	return out, nil
+}

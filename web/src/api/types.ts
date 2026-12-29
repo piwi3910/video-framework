@@ -1,0 +1,44 @@
+// The API contract. The Go structs in internal/domain mirror these types.
+export type ID = string;
+export type Time = string; // RFC 3339, UTC
+
+export interface Project { id: ID; slug: string; name: string; description: string; style: string; aspect: string; language: string; created_at: Time; updated_at: Time }
+
+export type ItemKind = 'character' | 'voice' | 'outfit' | 'jewellery' | 'prop' | 'place' | 'style' | 'sound';
+export type FileRole = 'front' | 'side' | 'back' | 'full' | 'detail' | 'audio' | 'other';
+export interface AssetFile { id: ID; role: FileRole; name: string; mime: string; size: number; sha256: string; url: string }
+/** Approved versions never change. Editing an approved item starts a new draft. */
+export interface ItemVersion { id: ID; item_id: ID; number: number; status: 'draft' | 'approved'; description: string; rules: string[]; files: AssetFile[]; note: string; created_at: Time }
+/** parent_id links an outfit to its character, or a room to its house. */
+export interface LibraryItem { id: ID; project_id: ID; kind: ItemKind; name: string; parent_id: ID | null; latest: ItemVersion; approved: ItemVersion | null; version_count: number; used_by_shots: number; created_at: Time }
+
+export interface Episode { id: ID; project_id: ID; number: number; title: string; synopsis: string }
+export interface Scene { id: ID; episode_id: ID; number: number; title: string; description: string }
+
+export interface DialogueLine { speaker_item_id: ID; line: string; manner: string }
+export interface ShotSpec { action: string; framing: string; camera: string; dialogue: DialogueLine[]; sound: string; duration_s: number }
+/** Shots pin an exact item version, so a finished episode never changes by itself. */
+export interface ShotRef { item_id: ID; version_id: ID; item_name: string; kind: ItemKind; version_number: number; outdated: boolean }
+export type ShotStatus = 'draft' | 'working' | 'needs_you' | 'approved';
+export interface Shot { id: ID; scene_id: ID; number: number; title: string; spec: ShotSpec; refs: ShotRef[]; status: ShotStatus; approved_take_id: ID | null; latest_take: Take | null; take_count: number }
+
+export interface Finding { code: string; severity: 'fail' | 'warn'; detail: string; source: string }
+export type TakeStatus = 'generating' | 'reviewing' | 'passed' | 'rejected' | 'approved' | 'error';
+export interface Take { id: ID; shot_id: ID; number: number; status: TakeStatus; prompt: string; seed: number; change: string; media: AssetFile | null; findings: Finding[]; created_at: Time }
+
+export type JobStatus = 'waiting' | 'ready' | 'running' | 'paused' | 'succeeded' | 'failed' | 'cancelled';
+export interface Job { id: ID; project_id: ID; shot_id: ID | null; take_id: ID | null; item_id: ID | null; type: string; agent: AgentRole | null; title: string; status: JobStatus; priority: number; run_after: Time | null; attempts: number; max_attempts: number; depends_on: ID[]; model_id: ID | null; model_name: string; pool_id: ID | null; progress: number; error: string; input: unknown; output: unknown; created_at: Time; started_at: Time | null; finished_at: Time | null }
+
+export type Capability = 'text' | 'vision' | 'image' | 'video' | 'audio';
+/** A place work runs. slots = how many jobs it takes at once. */
+export interface Pool { id: ID; name: string; slots: number; running: number; loaded_model_id: ID | null }
+export interface Model { id: ID; name: string; adapter: 'openai' | 'comfyui' | 'fake'; base_url: string; model: string; capabilities: Capability[]; pool_id: ID; options: Record<string, unknown>; enabled: boolean }
+
+export type AgentRole = 'writer' | 'casting' | 'renderer' | 'reviewer' | 'rule_checker' | 'repair';
+export interface Agent { role: AgentRole; name: string; description: string; needs: Capability; model_id: ID | null; instructions: string; max_attempts: number }
+/** null = inherit the studio-wide setting. */
+export interface AgentOverride { role: AgentRole; model_id: ID | null; instructions: string | null }
+
+export interface QueueState { paused: boolean; counts: Record<JobStatus, number>; pools: Pool[] }
+export interface ChangeEvent { type: 'project' | 'item' | 'episode' | 'scene' | 'shot' | 'take' | 'job' | 'queue' | 'model' | 'agent'; id: ID; project_id: ID | null }
+export interface ApiError { error: { code: string; message: string } }

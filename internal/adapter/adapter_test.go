@@ -1,0 +1,132 @@
+package adapter
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/piwi3910/video-framework/internal/domain"
+)
+
+// comfy is a small stand-in for a ComfyUI server.
+type comfy struct {
+	mu      sync.Mutex
+	prompts []map[string]node
+	known   map[string]string // render id -> status_str, "" while it runs
+	fail    string
+}
+
+func (c *comfy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	js := func(v any) { json.NewEncoder(w).Encode(v) }
+	id := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
+	switch {
+	case strings.HasPrefix(r.URL.Path, "/object_info/"):
+		js(map[string]any{id: map[string]any{"input": map[string]any{"required": map[string]any{"mystery": []any{"INT", map[string]any{"default": 7}}}}}})
+	case r.URL.Path == "/upload/image":
+		_, h, _ := r.FormFile("image")
+		js(map[string]any{"name": h.Filename})
+	case r.URL.Path == "/prompt":
+		var b struct{ Prompt map[string]node }
+		json.NewDecoder(r.Body).Decode(&b)
+		c.prompts = append(c.prompts, b.Prompt)
+		c.known["r1"] = "success"
+		js(map[string]any{"prompt_id": "r1"})
+	case strings.HasPrefix(r.URL.Path, "/history/"):
+		st, ok := c.known[id]
+		if !ok || st == "" {
+			js(map[string]any{})
+			return
+		}
+		if c.fail != "" {
+			js(map[string]any{id: map[string]any{"status": map[string]any{"status_str": "error", "messages": []any{[]any{"execution_error", map[string]any{"node_type": "VAEDecode", "exception_message": c.fail}}}}}})
+			return
+		}
+		js(map[string]any{id: map[string]any{"status": map[string]any{"status_str": st}, "outputs": map[string]any{"16": map[string]any{"images": []any{map[string]any{"filename": "a.mp4", "subfolder": "studio", "type": "output"}}, "animated": []any{true}}}}})
+	case r.URL.Path == "/view":
+		if r.URL.Query().Get("filename") != "a.mp4" || r.URL.Query().Get("subfolder") != "studio" {
+			w.WriteHeader(404)
+			return
+		}
+		io.WriteString(w, "video")
+	default:
+		w.WriteHeader(404)
+	}
+}
+
+func TestComfyUIReferenceVideo(t *testing.T) {
+	c := &comfy{known: map[string]string{}}
+	srv := httptest.NewServer(c)
+	defer srv.Close()
+	m := domain.Model{Name: "H3", Adapter: "comfyui", BaseURL: srv.URL, Model: "h3-reference-video"}
+	var ext string
+	p := func(_ float64, id string) {
+		if id != "" {
+			ext = id
+		}
+	}
+	req := MediaRequest{Kind: "video", Prompt: "hello", Width: 1344, Height: 768, Frames: 124, Seed: 9,
+		Images: []Blob{{"image/png", []byte("1")}, {"image/png", []byte("2")}}, Audio: []Blob{{"audio/flac", []byte("3")}}}
+	b, err := ComfyUI{}.Media(t.Context(), m, req, "", p)
+	if err != nil || string(b.Data) != "video" || ext != "r1" {
+		t.Fatalf("%v %q %q", err, b.Data, ext)
+	}
+	g := c.prompts[0]
+	in := g["7"].Inputs
+	if in["prompt"] != "hello" || in["length"] != 124.0 || in["mystery"] != 7.0 || g["10"].Inputs["noise_seed"] != 9.0 {
+		t.Fatalf("inputs: %v", in)
+	}
+	link := in["ref_images.ref_image_1"].([]any)[0].(string)
+	if g[link].Class != "LoadImage" || g[in["ref_audios.ref_audio_0"].([]any)[0].(string)].Class != "LoadAudio" {
+		t.Fatalf("references: %v", in)
+	}
+	// After a restart the finished render is fetched, not rendered again.
+	if _, err := (ComfyUI{}).Media(t.Context(), m, req, "r1", p); err != nil || len(c.prompts) != 1 {
+		t.Fatalf("%v, %d renders", err, len(c.prompts))
+	}
+	c.fail = "HIP out of memory"
+	if _, err := (ComfyUI{}).Media(t.Context(), m, req, "", p); err == nil || !strings.Contains(err.Error(), "VAEDecode: HIP out of memory") {
+		t.Fatal(err)
+	}
+	req.Images = make([]Blob, 10)
+	for i := range req.Images {
+		req.Images[i] = Blob{"image/png", []byte{byte(i)}}
+	}
+	if _, err := (ComfyUI{}).Media(t.Context(), m, req, "", p); err == nil || !strings.Contains(err.Error(), "at most 9") {
+		t.Fatal(err)
+	}
+}
+
+func TestOpenAI(t *testing.T) {
+	t.Setenv("STUDIO_TEST_KEY", "k")
+	var got map[string]any
+	reply := `{"choices":[{"finish_reason":"stop","message":{"content":"<think>{hm}</think> {\"a\":1}"}}]}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer k" {
+			w.WriteHeader(401)
+			return
+		}
+		json.NewDecoder(r.Body).Decode(&got)
+		io.WriteString(w, reply)
+	}))
+	defer srv.Close()
+	m := domain.Model{Name: "Q", BaseURL: srv.URL, Model: "q", Options: map[string]any{"api_key_env": "STUDIO_TEST_KEY", "request": map[string]any{"max_tokens": 10.0}}}
+	b, err := OpenAI{}.Chat(context.Background(), m, ChatRequest{System: "s", User: "u", Images: []Blob{{"image/png", []byte("x")}}, Schema: map[string]any{"type": "object"}})
+	if err != nil || string(b) != `{"a":1}` || got["max_tokens"] != 10.0 {
+		t.Fatalf("%v %s %v", err, b, got)
+	}
+	reply = `{"choices":[{"finish_reason":"length","message":{"content":"{\"a\":"}}]}`
+	if _, err := (OpenAI{}).Chat(context.Background(), m, ChatRequest{}); err == nil {
+		t.Fatal("a cut-off answer must be an error")
+	}
+	m.Options = nil
+	if _, err := (OpenAI{}).Chat(context.Background(), m, ChatRequest{}); err == nil || !strings.Contains(err.Error(), "401") {
+		t.Fatal(err)
+	}
+}
