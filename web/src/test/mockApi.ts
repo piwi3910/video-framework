@@ -1,6 +1,6 @@
 // A small in-memory server for tests. It never reaches the shipped bundle.
 import type {
-  Agent, AgentOverride, AssetFile, Episode, FileRole, ItemKind, ItemVersion, Job, LibraryItem, Model, Pool, Project, Scene, Shot, Take,
+  Agent, AgentOverride, AssetFile, Episode, Export, FileRole, ItemKind, ItemVersion, Job, LibraryItem, Model, Pool, Project, Scene, Shot, Take,
 } from '../api/types';
 
 const T0 = '2026-12-29T10:00:00Z';
@@ -20,6 +20,13 @@ function job(id: string, extra: Partial<Job>): Job {
     id, project_id: 'p1', shot_id: 's1', take_id: 't2', item_id: null, type: 'render', agent: 'renderer', title: id, status: 'succeeded', priority: 0, run_after: null,
     attempts: 1, max_attempts: 3, depends_on: [], model_id: 'm2', model_name: 'MiniMax-H3-video', pool_id: 'pool1', progress: 1, error: '', input: { seed: 41 }, output: null,
     created_at: at(20), started_at: at(20), finished_at: at(21), ...extra,
+  };
+}
+
+export function exported(number: number, extra: Partial<Export> = {}): Export {
+  return {
+    id: `x${number}`, episode_id: 'e1', job_id: `jx${number}`, number, status: 'done', include_unapproved: true, shots: [{ shot_id: 's1', take_id: 't2', title: 'The letter', start_s: 0, duration_s: 6.5 }, { shot_id: 's2', take_id: 't3', title: 'Out to the cliff', start_s: 6.5, duration_s: 60 }],
+    missing: [], duration_s: 66.5, media: { ...picture(`export${number}`, 'other', `1-the-letter-v${number}.mp4`, 'video/mp4'), size: 48_200_000 }, error: '', outdated: false, created_at: at(number), ...extra,
   };
 }
 
@@ -75,6 +82,7 @@ export function createMockDb() {
     episodes: [{ id: 'e1', project_id: 'p1', number: 1, title: 'The letter', synopsis: 'Mara finds the first letter behind the lamp.' }] as Episode[],
     scenes: [{ id: 'sc1', episode_id: 'e1', number: 1, title: 'Kitchen, evening', description: 'Rain. Mara is alone with the letter.' }, { id: 'sc2', episode_id: 'e1', number: 2, title: 'The cliff path', description: '' }] as Scene[],
     shots, takes,
+    exports: [] as Export[],
     jobs: [
       job('j6', { shot_id: 's2', take_id: 't3', type: 'review', agent: 'reviewer', title: 'Review take 1 of shot 2', status: 'waiting', depends_on: ['j5'], model_name: 'Qwen-VL-32B', progress: 0, started_at: null, finished_at: null, created_at: at(31) }),
       job('j5', { shot_id: 's2', take_id: 't3', title: 'Render take 1 of shot 2', status: 'running', progress: 0.42, finished_at: null, created_at: at(30), started_at: at(30) }),
@@ -153,6 +161,27 @@ export function handle(db: MockDb, method: string, url: string, body: any): Answ
       entry.latest.status = 'approved';
       entry.approved = entry.latest;
       return ok(entry);
+    }
+    case 'DELETE projects/:id': {
+      const project = one(db.projects)!;
+      if (searchParams.get('confirm') !== project.slug) return fail(400, 'bad_input', `Add ?confirm=${project.slug} to delete this project.`);
+      db.projects = db.projects.filter((p) => p !== project);
+      return { status: 204 };
+    }
+    case 'DELETE items/:id':
+      if (one(db.items)!.used_by_shots) return fail(409, 'conflict', `${one(db.items)!.name} is pinned in The letter. Remove it there first.`);
+      db.items = db.items.filter((i) => i.id !== id);
+      return { status: 204 };
+    case 'DELETE scenes/:id': db.scenes = db.scenes.filter((s) => s.id !== id); return { status: 204 };
+    case 'DELETE shots/:id': db.shots = db.shots.filter((s) => s.id !== id); return { status: 204 };
+    case 'DELETE takes/:id': db.takes = db.takes.filter((t) => t.id !== id); return { status: 204 };
+    case 'GET episodes/:id/exports': return ok(db.exports.filter((x) => x.episode_id === id));
+    case 'POST episodes/:id/exports': {
+      if (!body.include_unapproved) return fail(409, 'conflict', 'Approve a take of every shot first, or include unapproved shots. Not approved: "The letter" (scene 1, shot 1).');
+      const made = exported(db.exports.length + 1, { status: 'working', media: null });
+      db.exports.unshift(made);
+      db.jobs.unshift(job(made.job_id, { type: 'export', agent: null, shot_id: null, take_id: null, title: 'Export episode 1: The letter', status: 'running', progress: 0.37, model_name: '', finished_at: null }));
+      return ok(made, 201);
     }
     case 'GET episodes/:id/scenes': return ok(db.scenes.filter((s) => s.episode_id === id));
     case 'GET scenes/:id/shots': return ok(db.shots.filter((s) => s.scene_id === id));

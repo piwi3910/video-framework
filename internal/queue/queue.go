@@ -27,8 +27,9 @@ type Run struct {
 
 // Result is a job's output plus the changes to save with it, in the same transaction.
 type Result struct {
-	Output any
-	Apply  func(*store.T) error
+	Output  any
+	Apply   func(*store.T) error
+	Discard func() // cleans up when the result isn't saved, for example because the job was cancelled at the last moment
 }
 
 type Handler func(context.Context, Run) (Result, error)
@@ -107,10 +108,12 @@ func (q *Queue) run(ctx context.Context, cancel context.CancelCauseFunc, j domai
 		return // cancelled (already saved) or shutting down (requeued at the next start)
 	}
 	if err == nil {
+		saved := false
 		err = q.S.Do(save, func(t *store.T) error {
 			if ok, err := t.Owns(j.ID, j.Attempts); err != nil || !ok {
 				return err
 			}
+			saved = true
 			if res.Apply != nil {
 				if err := res.Apply(t); err != nil {
 					return err
@@ -118,6 +121,9 @@ func (q *Queue) run(ctx context.Context, cancel context.CancelCauseFunc, j domai
 			}
 			return t.Succeed(j.ID, res.Output)
 		})
+		if (err != nil || !saved) && res.Discard != nil {
+			res.Discard()
+		}
 	}
 	if err == nil {
 		return

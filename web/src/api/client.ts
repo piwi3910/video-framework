@@ -83,11 +83,13 @@ export const api = {
   project: (id: T.ID) => get<T.Project>(`/projects/${id}`),
   createProject: (body: ProjectInput) => post<T.Project>('/projects', body),
   updateProject: (id: T.ID, body: ProjectInput) => patch<T.Project>(`/projects/${id}`, body),
+  deleteProject: (id: T.ID, slug: string) => del(`/projects/${id}?confirm=${encodeURIComponent(slug)}`),
 
   items: (projectId: T.ID) => get<T.LibraryItem[]>(`/projects/${projectId}/items`),
   createItem: (projectId: T.ID, body: ItemInput) => post<T.LibraryItem>(`/projects/${projectId}/items`, body),
   item: (id: T.ID) => get<T.LibraryItem>(`/items/${id}`),
   updateItem: (id: T.ID, body: ItemPatch) => patch<T.LibraryItem>(`/items/${id}`, body),
+  deleteItem: (id: T.ID) => del(`/items/${id}`),
   itemVersions: (id: T.ID) => get<T.ItemVersion[]>(`/items/${id}/versions`),
   uploadFile: (id: T.ID, role: T.FileRole, file: File) => {
     const form = new FormData();
@@ -102,9 +104,13 @@ export const api = {
   episodes: (projectId: T.ID) => get<T.Episode[]>(`/projects/${projectId}/episodes`),
   createEpisode: (projectId: T.ID, body: { title: string; synopsis?: string }) => post<T.Episode>(`/projects/${projectId}/episodes`, body),
   updateEpisode: (id: T.ID, body: { title?: string; synopsis?: string }) => patch<T.Episode>(`/episodes/${id}`, body),
+  deleteEpisode: (id: T.ID) => del(`/episodes/${id}`),
+  exports: (episodeId: T.ID) => get<T.Export[]>(`/episodes/${episodeId}/exports`),
+  createExport: (episodeId: T.ID, body: { include_unapproved?: boolean } & RunOptions) => post<T.Export>(`/episodes/${episodeId}/exports`, body),
   scenes: (episodeId: T.ID) => get<T.Scene[]>(`/episodes/${episodeId}/scenes`),
   createScene: (episodeId: T.ID, body: { title: string; description?: string }) => post<T.Scene>(`/episodes/${episodeId}/scenes`, body),
   updateScene: (id: T.ID, body: { title?: string; description?: string }) => patch<T.Scene>(`/scenes/${id}`, body),
+  deleteScene: (id: T.ID) => del(`/scenes/${id}`),
   writeScene: (id: T.ID, body: { brief: string; shots?: number } & RunOptions) => post<T.Job>(`/scenes/${id}/write`, body),
   runScene: (id: T.ID, body: RunOptions) => post<T.Job[]>(`/scenes/${id}/run`, body),
 
@@ -112,10 +118,12 @@ export const api = {
   createShot: (sceneId: T.ID, body: ShotInput & { title: string }) => post<T.Shot>(`/scenes/${sceneId}/shots`, body),
   shot: (id: T.ID) => get<T.Shot>(`/shots/${id}`),
   updateShot: (id: T.ID, body: ShotInput) => patch<T.Shot>(`/shots/${id}`, body),
+  deleteShot: (id: T.ID) => del(`/shots/${id}`),
   updateRefs: (id: T.ID) => post<T.Shot>(`/shots/${id}/update-refs`),
   runShot: (id: T.ID, body: RunOptions) => post<T.Job[]>(`/shots/${id}/run`, body),
   takes: (shotId: T.ID) => get<T.Take[]>(`/shots/${shotId}/takes`),
   approveTake: (id: T.ID) => post<T.Shot>(`/takes/${id}/approve`),
+  deleteTake: (id: T.ID) => del(`/takes/${id}`),
   rejectTake: (id: T.ID, reason: string) => post<T.Job[]>(`/takes/${id}/reject`, { reason }),
 
   jobs: (filter: JobFilter) => get<T.Job[]>(`/jobs${query(filter)}`),

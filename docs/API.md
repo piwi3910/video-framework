@@ -9,9 +9,11 @@ PATCH changes only the fields sent.
 | --- | --- | --- |
 | GET, POST `/projects` | name, description?, style?, aspect?, language? | Project |
 | GET, PATCH `/projects/{id}` | same fields | Project |
+| DELETE `/projects/{id}?confirm=<slug>` | | 204. 400 unless `confirm` is the project's slug |
 | GET `/projects/{id}/items?kind=` | | LibraryItem[] |
 | POST `/projects/{id}/items` | kind, name, parent_id?, description?, rules? | LibraryItem (version 1, draft) |
 | GET, PATCH `/items/{id}` | name?, parent_id?, description?, rules?, note? | LibraryItem. A content change to an approved item starts a new draft that copies its files |
+| DELETE `/items/{id}` | | 204. 409 while a shot pins it or other items belong to it |
 | GET `/items/{id}/versions` | | ItemVersion[], newest first |
 | POST `/items/{id}/files` | multipart: `file`, `role` | LibraryItem |
 | DELETE `/items/{id}/files/{fileId}` | | LibraryItem |
@@ -19,15 +21,21 @@ PATCH changes only the fields sent.
 | POST `/items/{id}/generate` | role, prompt?, priority?, run_after? | Job. The casting agent makes a reference picture and adds it to the draft |
 | GET, POST `/projects/{id}/episodes` | title, synopsis? | Episode |
 | GET, PATCH `/episodes/{id}` | title?, synopsis? | Episode |
+| DELETE `/episodes/{id}` | | 204, with its scenes, shots, takes and exports |
+| GET `/episodes/{id}/exports` | | Export[], newest first |
+| POST `/episodes/{id}/exports` | include_unapproved?, priority?, run_after? | Export, and one job of type `export`. 409 while a shot has no approved take. With `include_unapproved` those shots use their newest take with a video, and shots without one are listed in `missing` |
 | GET, POST `/episodes/{id}/scenes` | title, description? | Scene |
 | GET, PATCH `/scenes/{id}` | title?, description? | Scene |
+| DELETE `/scenes/{id}` | | 204, with its shots and takes |
 | POST `/scenes/{id}/write` | brief, shots?, priority?, run_after? | Job. The writer adds draft shots |
 | GET, POST `/scenes/{id}/shots` | title, spec?, item_ids? | Shot |
 | GET, PATCH `/shots/{id}` | title?, spec?, item_ids? | Shot. Items new to the shot are pinned at their approved version; the others keep the version they have. 409 while the shot is working |
+| DELETE `/shots/{id}` | | 204, with its takes, also an approved one |
 | POST `/shots/{id}/update-refs` | | Shot, re-pinned to the newest approved versions |
 | POST `/shots/{id}/run` | priority?, run_after? | Job[]. 409 while the shot is working |
 | POST `/scenes/{id}/run` | priority?, run_after? | Job[] for every draft or needs_you shot |
 | GET `/shots/{id}/takes` | | Take[], newest first |
+| DELETE `/takes/{id}` | | 204. 409 for the approved take |
 | POST `/takes/{id}/approve` | | Shot. 409 while the shot is working, as for reject |
 | POST `/takes/{id}/reject` | reason | Job[]. Starts a new take that changes one thing |
 | GET `/jobs?project_id=&shot_id=&item_id=&status=&limit=` | | Job[], newest first |
@@ -44,6 +52,12 @@ PATCH changes only the fields sent.
 | PUT `/projects/{id}/agents/{role}` | model_id, instructions (null = inherit) | AgentOverride |
 | GET `/files/{id}` | | the file, with range support |
 | GET `/events` | | Server-sent events; `data:` is a ChangeEvent. Refetch what changed |
+
+An export fixes its takes when it is queued. Its `status` follows its job (`job_id`): cancel, retry and progress go through `/jobs`.
+`duration_s` and the shots' times are planned until it is done. `outdated` means that the same export would now use other takes; it is only worked out for exports up to and including the newest finished one.
+
+Every DELETE answers 409 with the reason while something that isn't finished (a job or an export) still needs what is being deleted.
+It also deletes the finished jobs of what is gone. Media moves to `trash/<time>/` in the data folder; nothing empties that folder.
 
 An agent only accepts a model with the capability it `needs` (400 otherwise).
 API keys are never sent or stored: `options.api_key_env` names an environment variable on the server.

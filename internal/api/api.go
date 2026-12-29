@@ -399,6 +399,7 @@ func New(s *store.Store, q *queue.Queue, p *pipeline.Pipeline, web fs.FS) http.H
 		return x, t.SaveOverride(id(r), x)
 	})
 
+	a.episodeRoutes()
 	a.mu.HandleFunc("GET /api/files/{id}", a.file)
 	a.mu.HandleFunc("GET /api/events", a.events)
 	a.mu.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) { reply(w, 0, nil, domain.ErrNotFound) })

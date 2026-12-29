@@ -120,7 +120,9 @@ export function useDraft<T extends object>(server: T) {
 
 /** Asks before leaving a page with unsaved edits. */
 export function UnsavedGuard({ dirty }: { dirty: boolean }) {
-  const blocker = useBlocker(({ currentLocation, nextLocation }) => dirty && currentLocation.pathname !== nextLocation.pathname);
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => dirty && currentLocation.pathname !== nextLocation.pathname
+    // Edits to something that was just deleted can't be saved any more.
+    && !(nextLocation.state as { deleted?: boolean } | null)?.deleted);
   useEffect(() => {
     if (!dirty) return;
     const warn = (event: BeforeUnloadEvent) => event.preventDefault();

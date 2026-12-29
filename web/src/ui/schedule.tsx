@@ -23,7 +23,7 @@ export function toRunOptions({ later, at, priority }: Schedule): RunOptions {
   return options;
 }
 
-export function ScheduleFields({ value, onChange }: { value: Schedule; onChange: (value: Schedule) => void }) {
+export function ScheduleFields({ value, onChange, nowHint = 'Starts as soon as a model slot is free.' }: { value: Schedule; onChange: (value: Schedule) => void; nowHint?: string }) {
   return (
     <>
       <div className="st-field">
@@ -37,7 +37,7 @@ export function ScheduleFields({ value, onChange }: { value: Schedule; onChange:
             onChange={(choice) => onChange({ ...value, later: choice === 'later' })}
           />
         </div>
-        {!value.later && <span className="az-field__hint">Starts as soon as a model slot is free.</span>}
+        {!value.later && <span className="az-field__hint">{nowHint}</span>}
       </div>
       {value.later && (
         <Input label="Not before" type="datetime-local" required hint="Your local time" value={value.at} onChange={(e) => onChange({ ...value, at: e.target.value })} />

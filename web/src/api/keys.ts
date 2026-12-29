@@ -10,6 +10,7 @@ export const keys = {
   projectAgents: (projectId: ID) => ['projects', projectId, 'agents'] as const,
   item: (id: ID) => ['items', id] as const,
   itemVersions: (id: ID) => ['items', id, 'versions'] as const,
+  exports: (episodeId: ID) => ['exports', episodeId] as const,
   scenes: (episodeId: ID) => ['episodes', episodeId, 'scenes'] as const,
   shots: (sceneId: ID) => ['scenes', sceneId, 'shots'] as const,
   shot: (id: ID) => ['shots', id] as const,
@@ -40,12 +41,14 @@ export function invalidationsFor(event: ChangeEvent): Invalidation[] {
     case 'episode':
       return [inProject('episodes')];
     case 'scene':
-      return [{ queryKey: ['episodes'] }, { queryKey: keys.shots(id) }];
+      return [{ queryKey: ['episodes'] }, { queryKey: keys.shots(id) }, { queryKey: ['exports'] }];
     case 'shot':
       // Pinning a shot also changes used_by_shots on library items.
-      return [{ queryKey: keys.shot(id) }, { queryKey: ['scenes'] }, inProject('items')];
+      return [{ queryKey: keys.shot(id) }, { queryKey: ['scenes'] }, inProject('items'), { queryKey: ['exports'] }];
     case 'take':
-      return [{ queryKey: ['shots'] }, { queryKey: ['scenes'] }];
+      return [{ queryKey: ['shots'] }, { queryKey: ['scenes'] }, { queryKey: ['exports'] }];
+    case 'export':
+      return [{ queryKey: ['exports'] }];
     case 'job':
       return [{ queryKey: ['jobs'] }, { queryKey: keys.queue }];
     case 'queue':

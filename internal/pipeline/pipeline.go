@@ -40,6 +40,7 @@ func New(s *store.Store, q *queue.Queue) *Pipeline {
 		"write": p.write, "reference": p.reference, "prompt": p.prompt, "render": p.render,
 		"review": p.review, "rules": p.rules, "decide": p.decide, "repair": p.repair,
 	}
+	q.Handlers["export"] = p.export
 	q.OnFailed = p.failed
 	return p
 }
@@ -179,6 +180,9 @@ func (p *Pipeline) enqueueRepair(t *store.T, s domain.Shot, k domain.Take, round
 
 // failed hands a shot back to the user when one of its jobs can't go on.
 func (p *Pipeline) failed(t *store.T, j domain.Job) error {
+	if j.Type == "export" {
+		return exportChanged(t, j)
+	}
 	if j.TakeID == nil || j.ShotID == nil {
 		return nil
 	}
@@ -206,6 +210,9 @@ func (p *Pipeline) failed(t *store.T, j domain.Job) error {
 
 // Resumed puts the shot and take back to work after the user retries a job.
 func (p *Pipeline) Resumed(t *store.T, j domain.Job) error {
+	if j.Type == "export" {
+		return exportChanged(t, j)
+	}
 	if j.TakeID == nil || j.ShotID == nil {
 		return nil
 	}

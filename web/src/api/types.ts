@@ -26,6 +26,10 @@ export interface Finding { code: string; severity: 'fail' | 'warn'; detail: stri
 export type TakeStatus = 'generating' | 'reviewing' | 'passed' | 'rejected' | 'approved' | 'error';
 export interface Take { id: ID; shot_id: ID; number: number; status: TakeStatus; prompt: string; seed: number; change: string; media: AssetFile | null; findings: Finding[]; created_at: Time }
 
+export interface ExportShot { shot_id: ID; take_id: ID; title: string; start_s: number; duration_s: number }
+/** One finished video of an episode. Its takes are fixed when it is queued; `job_id` is the job that makes it. `missing` has the titles of shots that were left out. `outdated` means that a new export would use other takes. */
+export interface Export { id: ID; episode_id: ID; job_id: ID; number: number; status: 'working' | 'done' | 'error'; include_unapproved: boolean; shots: ExportShot[]; missing: string[]; duration_s: number; media: AssetFile | null; error: string; outdated: boolean; created_at: Time }
+
 export type JobStatus = 'waiting' | 'ready' | 'running' | 'paused' | 'succeeded' | 'failed' | 'cancelled';
 export interface Job { id: ID; project_id: ID; shot_id: ID | null; take_id: ID | null; item_id: ID | null; type: string; agent: AgentRole | null; title: string; status: JobStatus; /** higher runs first */ priority: number; run_after: Time | null; attempts: number; max_attempts: number; depends_on: ID[]; model_id: ID | null; model_name: string; pool_id: ID | null; /** 0 to 1 */ progress: number; error: string; input: unknown; output: unknown; created_at: Time; started_at: Time | null; finished_at: Time | null }
 
@@ -41,5 +45,5 @@ export interface Agent { role: AgentRole; name: string; description: string; nee
 export interface AgentOverride { role: AgentRole; model_id: ID | null; instructions: string | null }
 
 export interface QueueState { paused: boolean; counts: Record<JobStatus, number>; pools: Pool[] }
-export interface ChangeEvent { type: 'project' | 'item' | 'episode' | 'scene' | 'shot' | 'take' | 'job' | 'queue' | 'model' | 'agent'; id: ID; project_id: ID | null }
+export interface ChangeEvent { type: 'project' | 'item' | 'episode' | 'scene' | 'shot' | 'take' | 'export' | 'job' | 'queue' | 'model' | 'agent'; id: ID; project_id: ID | null }
 export interface ApiError { error: { code: string; message: string } }

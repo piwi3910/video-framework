@@ -11,7 +11,7 @@ let disconnect: () => void;
 const jobs = keys.jobs({ limit: 100 });
 const all = {
   projects: keys.projects, project: keys.project('p1'), items: keys.items('p1'), otherItems: keys.items('p2'), episodes: keys.episodes('p1'), projectAgents: keys.projectAgents('p1'),
-  item: keys.item('i1'), versions: keys.itemVersions('i1'), scenes: keys.scenes('e1'), shots: keys.shots('sc1'), shot: keys.shot('s1'), takes: keys.takes('s1'),
+  item: keys.item('i1'), versions: keys.itemVersions('i1'), exports: keys.exports('e1'), scenes: keys.scenes('e1'), shots: keys.shots('sc1'), shot: keys.shot('s1'), takes: keys.takes('s1'),
   jobs, job: keys.job('j1'), queue: keys.queue, pools: keys.pools, models: keys.models, agents: keys.agents,
 } as const;
 
@@ -32,9 +32,10 @@ test.each<[ChangeEvent['type'], string, string[]]>([
   ['project', 'p1', ['project', 'projects']],
   ['item', 'i1', ['item', 'items', 'shot', 'shots', 'takes', 'versions']],
   ['episode', 'e1', ['episodes']],
-  ['scene', 'sc1', ['scenes', 'shots']],
-  ['shot', 's1', ['items', 'shot', 'shots', 'takes']],
-  ['take', 't1', ['shot', 'shots', 'takes']],
+  ['scene', 'sc1', ['exports', 'scenes', 'shots']],
+  ['shot', 's1', ['exports', 'items', 'shot', 'shots', 'takes']],
+  ['take', 't1', ['exports', 'shot', 'shots', 'takes']],
+  ['export', 'x1', ['exports']],
   ['job', 'j1', ['job', 'jobs', 'queue']],
   ['queue', '', ['pools', 'queue']],
   ['model', 'm1', ['models', 'pools', 'queue']],

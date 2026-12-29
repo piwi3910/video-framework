@@ -13,6 +13,12 @@ export function duration(ms: number): string {
   return minutes % 60 ? `${Math.floor(minutes / 60)} h ${minutes % 60} min` : `${minutes / 60} h`;
 }
 
+/** A position in a video, for example 1:05. */
+export function timecode(seconds: number): string {
+  const s = Math.floor(seconds);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
 export function dateTime(time: Time | null): string {
   if (!time) return DASH;
   const date = new Date(time);

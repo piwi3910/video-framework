@@ -1,4 +1,4 @@
-import type { AssetFile, Capability, FileRole, ItemKind, JobStatus, ShotStatus, TakeStatus } from '../api/types';
+import type { AssetFile, Capability, Export, FileRole, ItemKind, JobStatus, ShotStatus, TakeStatus } from '../api/types';
 import type { BadgeTone } from '../azrty';
 
 interface KindInfo { one: string; many: string; icon: string; roles: FileRole[]; parent?: ItemKind }
@@ -43,6 +43,11 @@ export const TAKE_STATUS: Record<TakeStatus, StatusInfo> = {
   rejected: { label: 'Rejected', tone: 'bad', icon: 'x' },
   approved: { label: 'Approved', tone: 'good', icon: 'check' },
   error: { label: 'Error', tone: 'bad', icon: 'triangle-alert' },
+};
+export const EXPORT_STATUS: Record<Export['status'], StatusInfo> = {
+  working: { label: 'Working', tone: 'info', icon: 'refresh-cw' },
+  done: { label: 'Done', tone: 'good', icon: 'check' },
+  error: { label: 'Not finished', tone: 'bad', icon: 'triangle-alert' },
 };
 export const JOB_STATUS: Record<JobStatus, StatusInfo> = {
   waiting: { label: 'Waiting', tone: 'neutral', icon: 'clock' },

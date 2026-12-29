@@ -4,7 +4,7 @@ Makes AI short dramas on your own hardware. Agents write, render and review each
 
 ## Run it
 
-Needs Go 1.27, Node 22 and `ffmpeg`.
+Needs Go 1.27, Node 22 and `ffmpeg` with `ffprobe` and libx264.
 
 ```sh
 make run        # then open http://127.0.0.1:8080
@@ -32,11 +32,18 @@ The base URL of an `openai` model includes `/v1`. To switch off a Qwen model's t
 
 Another ComfyUI model needs only a new file in `workflows/`.
 
+## Finish an episode
+
+Approve a take of every shot, then choose **Export episode** on the episode page. The video is in `data/projects/<name>/episodes`, and the page has a player and a download link.
+
+Deleted projects, episodes, shots and items leave their files in `data/trash`. Empty that folder yourself when you need the space.
+
 ## Where things are
 
 | Path | What |
 | --- | --- |
 | `internal/pipeline` | what each agent does, the prompt builder and the pass/fail rules |
+| `internal/pipeline/export.go` | joins the shots of an episode with ffmpeg |
 | `internal/queue`, `internal/store/jobs.go` | running jobs, and choosing the next one |
 | `internal/adapter` | model servers |
 | `internal/store` | database, library versions, project folders |

@@ -8,13 +8,26 @@ Local AI video production: agents do the steps, a queue runs them, a library kee
 2. **Agents and models are separate.** An agent is a role with instructions. Which model it uses is a setting, studio-wide or per project.
 3. **Nothing approves its own work.** The reviewer never sees the prompt. It describes what is there, and plain code compares that with the shot. Only a person approves a take.
 4. **One change per retry, three takes at most.** Then the shot is marked `needs_you`.
-5. **A project is one folder.** `projects/<slug>/` has its files and a readable `project.json`.
+5. **A project is one folder.** `projects/<slug>/` has its files and a readable `project.json` with the library, episodes, shots and exports.
 
 ## Flow of one shot
 
 `prompt` (code) → `render` (renderer) → `review` (reviewer, blind) + `rules` (rule_checker) → `decide` (code) → person approves
 
 A failed `decide` starts a new take through `repair`, which picks one change. Nothing in this flow is hidden: each step is a job with its input and output stored.
+
+## Export
+
+One `export` job (plain code, ffmpeg) turns the approved takes of an episode into one video, hard cuts only.
+
+1. Each take becomes a segment with the project's frame size, 24 fps and 48 kHz stereo, and an exact number of frames and samples, so picture and sound can't drift apart. The sound is measured, then set to -16 LUFS (peaks at -1.5 dBTP) with a 20 ms fade at both ends. A clip below -40 LUFS keeps its level: raising it would only raise noise. Stills from the practice model last as long as their shot.
+2. The segments are joined without encoding the picture again (H.264 CRF 16), and the sound is encoded once (AAC 256k).
+
+It works in `data/tmp`, which is emptied at every start. An interrupted export starts from the beginning. An export's status is read from its job, so the two can't disagree.
+
+## Deleting
+
+Rows go in one transaction, together with the finished jobs that point at them. After the commit the files move to `data/trash/<time>/` under the path they had. A file that several item versions share stays until the last one is gone. To free the space, empty that folder by hand.
 
 ## Queue
 
