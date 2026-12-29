@@ -671,7 +671,7 @@ func (p *Pipeline) review(ctx context.Context, r queue.Run) (res queue.Result, e
 	// The reviewer isn't told what was asked for: that would invite it to see it.
 	ask := reviewPrompt
 	if n := len(l.take.Spec.Cuts); n > 0 {
-		ask += fmt.Sprintf(" The film cuts between %d camera positions. Compare frames only within the same position: what a cut leaves out or shows from another side has not vanished or changed.", n)
+		ask += fmt.Sprintf(" The film cuts between %d camera positions. Compare frames only within the same position: what a cut leaves out or shows from another side has not vanished or changed. people_count is how many different people the whole clip shows: count somebody who returns after a cut once.", n)
 	}
 	x, err := chat[Review](ctx, l, adapter.ChatRequest{Images: fr, User: ask, Schema: obj(map[string]any{
 		"people_count": typ("integer"), "people": arr(obj(map[string]any{"position": s, "visible_part": s, "clothes": s})),
@@ -696,13 +696,28 @@ func (p *Pipeline) review(ctx context.Context, r queue.Run) (res queue.Result, e
 		}
 		cl := l
 		cl.agent.Instructions = closeUpAsk
-		c, err := chat[closeUp](ctx, cl, adapter.ChatRequest{Images: []adapter.Blob{cut}, User: "Inspect this picture.", CloseUp: true, Schema: obj(map[string]any{"seen": s, "correctly_formed": typ("boolean"), "problem": s})})
+		c, err := chat[closeUp](ctx, cl, adapter.ChatRequest{Images: []adapter.Blob{cut}, User: "Inspect this picture." + belongs(l.refs), CloseUp: true, Schema: obj(map[string]any{"seen": s, "correctly_formed": typ("boolean"), "problem": s})})
 		if err != nil {
 			return res, err
 		}
 		m.CloseUp = &c
 	}
 	return queue.Result{Output: x}, nil
+}
+
+// belongs names the props of a shot for the second look. The first look doesn't know them, but without their names
+// a thin dark wand was taken for bent chopsticks, and a good take was thrown away.
+func belongs(refs []RefItem) string {
+	var b strings.Builder
+	for _, r := range refs {
+		if r.Item.Kind == domain.KindProp || r.Item.Kind == domain.KindJewellery {
+			fmt.Fprintf(&b, "\n- %s: %s", r.Item.Name, r.Version.Description)
+		}
+	}
+	if b.Len() == 0 {
+		return ""
+	}
+	return " These things belong in the film and may be in it, whole or in part:" + b.String() + "\nOne of them that fits its words is correctly formed, also when it looks like something else at first."
 }
 
 type RuleCheck struct {
@@ -754,6 +769,22 @@ func (p *Pipeline) rules(ctx context.Context, r queue.Run) (res queue.Result, er
 	return queue.Result{Output: out}, nil
 }
 
+// mostlyWrong reports whether the close-ups of one thing agree. One bad frame out of several is blur, not a defect.
+func mostlyWrong(all []spot, what string) bool {
+	bad, good := 0, 0
+	for _, m := range all {
+		if m.CloseUp == nil || m.What != what {
+			continue
+		}
+		if m.CloseUp.Correct {
+			good++
+		} else {
+			bad++
+		}
+	}
+	return bad > good
+}
+
 // Judge is the only place that turns observations into a verdict. It is plain code on purpose.
 func Judge(people int, v Review, rl ruleOutput, m adapter.Measurement) []domain.Finding {
 	out := []domain.Finding{}
@@ -767,7 +798,7 @@ func Judge(people int, v Review, rl ruleOutput, m adapter.Measurement) []domain.
 		add("R-PEOPLE", domain.SeverityFail, "reviewer", "The shot has %d people, and the reviewer saw %d.", people, v.PeopleCount)
 	}
 	for _, m := range v.Malformed {
-		if m.CloseUp != nil && !m.CloseUp.Correct {
+		if m.CloseUp != nil && !m.CloseUp.Correct && mostlyWrong(v.Malformed, m.What) {
 			add("R-MALFORMED", domain.SeverityFail, "reviewer", "%s (%s): %s", m.What, m.Where, m.CloseUp.Problem)
 		} else {
 			add("R-MALFORMED", domain.SeverityWarn, "reviewer", "%s (%s): %s A close-up did not confirm it.", m.What, m.Where, sentence(m.Problem))
