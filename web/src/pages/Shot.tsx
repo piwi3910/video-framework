@@ -130,14 +130,14 @@ function TakeCard({ shot, take }: { shot: Shot; take: Take }) {
           <div className="st-actions st-tile__foot">
             <MarkButton file={take.media!} label={`take ${take.number}`} />
             {take.quality === 'final' && <Button size="sm" icon="check" disabled={working} onClick={() => setDialog('approve')}>Approve take</Button>}
-            {canSound && <Button size="sm" variant="secondary" icon="music" loading={sound.isPending} onClick={() => sound.mutate(undefined)}>New sound</Button>}
+            {canSound && <Button size="sm" variant="secondary" icon="music" disabled={sound.isPending} onClick={() => sound.mutate(undefined)}>New sound</Button>}
             <Button size="sm" variant="secondary" icon="x" disabled={working} onClick={() => setDialog('reject')}>Reject take</Button>
             {working && <span className="muted">Wait for the take in progress</span>}
           </div>
         )}
         {!finished && take.status === 'approved' && canSound && (
           <div className="st-actions st-tile__foot">
-            <Button size="sm" variant="secondary" icon="music" loading={sound.isPending} onClick={() => sound.mutate(undefined)}>New sound</Button>
+            <Button size="sm" variant="secondary" icon="music" disabled={sound.isPending} onClick={() => sound.mutate(undefined)}>New sound</Button>
           </div>
         )}
       </div>
