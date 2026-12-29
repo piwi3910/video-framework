@@ -145,3 +145,31 @@ func TestWorkflowFollowsARecordedVoice(t *testing.T) {
 		t.Errorf("wiring: %v %v %v", g["20"], g["11"], g["15"])
 	}
 }
+
+func TestMusicWorkflow(t *testing.T) {
+	w, err := loadWorkflow("ace-music")
+	if err != nil || w.Kind != "music" {
+		t.Fatal(err, w.Kind)
+	}
+	g, err := w.build(MediaRequest{Kind: "music", Prompt: "slow piano", Seconds: 62, Seed: 9}, nil, "", "studio/x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"6", "7"} {
+		if in := g[id].Inputs; in["caption"] != "slow piano" || in["lyrics"] != "" || in["duration"] != 62.0 || in["seed"] != int64(9) {
+			t.Errorf("node %s: %v", id, in)
+		}
+	}
+	if g["10"].Inputs["seed"] != int64(9) || g[w.Save].Inputs["filename_prefix"] != "studio/x" {
+		t.Errorf("sampler %v, save %v", g["10"], g[w.Save])
+	}
+	for id, n := range g { // every connection leads somewhere
+		for k, v := range n.Inputs {
+			if l, ok := v.([]any); ok {
+				if _, ok := g[l[0].(string)]; !ok {
+					t.Errorf("node %s: %s comes from %v", id, k, l)
+				}
+			}
+		}
+	}
+}

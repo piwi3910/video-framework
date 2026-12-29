@@ -3,7 +3,7 @@ import subprocess
 import numpy as np
 import pytest
 
-from measure import Faces, Line, Motion, Person, Unreadable, Word, frames, probe, sound, spoken
+from measure import Faces, Line, Motion, Person, Unreadable, Word, frames, probe, sound, spoken, word_times
 
 
 def codes(finds):
@@ -93,3 +93,8 @@ def test_real_takes(checker, media, name, line, want):
     her = Person("Vanessa", [media / "cast_front_00001_.png", media / "cast_side_00001_.png"], media / "tts/ref.wav")
     r = checker.check(media / f"{name}.mp4", [her], [Line(0, LINES[line])], "English")
     assert [f["code"] for f in r["findings"]] == want
+
+
+def test_word_times():
+    heard = [Word("Come", -0.1, 0.4), Word("back.", 0.4, 2.31)]
+    assert word_times(heard, 2.0) == [{"word": "Come", "start": 0, "end": 0.4}, {"word": "back.", "start": 0.4, "end": 2.0}]

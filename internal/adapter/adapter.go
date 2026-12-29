@@ -37,10 +37,11 @@ type ChatRequest struct {
 }
 
 type MediaRequest struct {
-	Kind          string // image or video
+	Kind          string // image, video, speech or music
 	Prompt        string
 	Width, Height int
 	Frames        int
+	Seconds       float64 // of music
 	Seed          int64
 	Images        []Blob // reference pictures, in the order the prompt numbers them
 	Audio         []Blob

@@ -33,8 +33,8 @@ func (t *T) CreateExport(x domain.Export) (domain.Export, error) {
 	if err != nil {
 		return x, err
 	}
-	if err := t.exec(`INSERT INTO exports(id, episode_id, job_id, number, include_unapproved, shots, missing, duration_s, created_at) SELECT ?,?,?,COALESCE(MAX(number),0)+1,?,?,?,?,? FROM exports WHERE episode_id=?`,
-		x.ID, x.EpisodeID, x.JobID, x.IncludeUnapproved, toJSON(x.Shots), toJSON(x.Missing), x.DurationS, now(), x.EpisodeID); err != nil {
+	if err := t.exec(`INSERT INTO exports(id, episode_id, job_id, number, include_unapproved, shots, missing, duration_s, captions, music_id, created_at) SELECT ?,?,?,COALESCE(MAX(number),0)+1,?,?,?,?,?,?,? FROM exports WHERE episode_id=?`,
+		x.ID, x.EpisodeID, x.JobID, x.IncludeUnapproved, toJSON(x.Shots), toJSON(x.Missing), x.DurationS, x.Captions, x.MusicID, now(), x.EpisodeID); err != nil {
 		return x, err
 	}
 	t.Emit("export", x.ID, e.ProjectID)
@@ -50,15 +50,22 @@ func (t *T) FinishExport(x domain.Export) error {
 	if err := t.InsertFile(e.ProjectID, *x.Media); err != nil {
 		return err
 	}
+	var srt any
+	if x.Subtitles != nil {
+		if err := t.InsertFile(e.ProjectID, *x.Subtitles); err != nil {
+			return err
+		}
+		srt = x.Subtitles.ID
+	}
 	t.Emit("export", x.ID, e.ProjectID)
-	return t.exec(`UPDATE exports SET shots=?, duration_s=?, media_id=? WHERE id=?`, toJSON(x.Shots), x.DurationS, x.Media.ID, x.ID)
+	return t.exec(`UPDATE exports SET shots=?, duration_s=?, media_id=?, uncaptioned=?, subtitles_id=? WHERE id=?`, toJSON(x.Shots), x.DurationS, x.Media.ID, toJSON(x.Uncaptioned), srt, x.ID)
 }
 
 func (t *T) Export(id string) (x domain.Export, err error) {
-	var shots, missing, created, status string
-	var media sql.NullString
-	if err = t.one(`SELECT x.id, x.episode_id, x.job_id, x.number, x.include_unapproved, x.shots, x.missing, x.duration_s, x.media_id, x.created_at, j.status, j.error FROM exports x JOIN jobs j ON j.id=x.job_id WHERE x.id=?`, []any{id},
-		&x.ID, &x.EpisodeID, &x.JobID, &x.Number, &x.IncludeUnapproved, &shots, &missing, &x.DurationS, &media, &created, &status, &x.Error); err != nil {
+	var shots, missing, uncaptioned, created, status string
+	var media, srt sql.NullString
+	if err = t.one(`SELECT x.id, x.episode_id, x.job_id, x.number, x.include_unapproved, x.shots, x.missing, x.duration_s, x.media_id, x.captions, x.uncaptioned, x.subtitles_id, x.music_id, x.created_at, j.status, j.error FROM exports x JOIN jobs j ON j.id=x.job_id WHERE x.id=?`, []any{id},
+		&x.ID, &x.EpisodeID, &x.JobID, &x.Number, &x.IncludeUnapproved, &shots, &missing, &x.DurationS, &media, &x.Captions, &uncaptioned, &srt, &x.MusicID, &created, &status, &x.Error); err != nil {
 		return
 	}
 	x.CreatedAt = parse(created)
@@ -75,6 +82,16 @@ func (t *T) Export(id string) (x domain.Export, err error) {
 	}
 	if err = json.Unmarshal([]byte(missing), &x.Missing); err != nil {
 		return
+	}
+	if err = json.Unmarshal([]byte(uncaptioned), &x.Uncaptioned); err != nil {
+		return
+	}
+	if srt.Valid {
+		f, err := t.File(srt.String)
+		if err != nil {
+			return x, err
+		}
+		x.Subtitles = &f
 	}
 	if media.Valid {
 		f, err := t.File(media.String)
@@ -100,6 +117,10 @@ func (t *T) Exports(episodeID string) ([]domain.Export, error) {
 	if err != nil {
 		return nil, err
 	}
+	chosen, err := t.ChosenMusic(episodeID)
+	if err != nil {
+		return nil, err
+	}
 	current := true
 	for i, id := range ids {
 		if out[i], err = t.Export(id); err != nil {
@@ -114,7 +135,8 @@ func (t *T) Exports(episodeID string) ([]domain.Export, error) {
 				would = append(would, s.TakeID)
 			}
 		}
-		out[i].Outdated = !slices.EqualFunc(would, out[i].Shots, func(id string, s domain.ExportShot) bool { return id == s.TakeID })
+		out[i].Outdated = !slices.EqualFunc(would, out[i].Shots, func(id string, s domain.ExportShot) bool { return id == s.TakeID }) ||
+			out[i].MusicID != "" && out[i].MusicID != chosen
 		current = out[i].Status != domain.ExportDone
 	}
 	return out, nil

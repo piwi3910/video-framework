@@ -18,14 +18,11 @@ func (a *server) episodeRoutes() {
 		return t.Exports(r.PathValue("id"))
 	})
 	handle(a, "POST /api/episodes/{id}/exports", http.StatusCreated, func(t *store.T, r R) (x domain.Export, err error) {
-		var in struct {
-			IncludeUnapproved bool `json:"include_unapproved"`
-			pipeline.When
-		}
+		var in pipeline.ExportOptions
 		if err = body(r, &in); err != nil {
 			return
 		}
-		return a.p.Export(t, r.PathValue("id"), in.IncludeUnapproved, in.When)
+		return a.p.Export(t, r.PathValue("id"), in)
 	})
 	for path, del := range map[string]func(*store.T, string) error{
 		"items": (*store.T).DeleteItem, "episodes": (*store.T).DeleteEpisode, "scenes": (*store.T).DeleteScene,

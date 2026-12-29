@@ -66,7 +66,7 @@ func loadWorkflow(name string) (w workflow, err error) {
 
 // build fills the workflow in. refs holds the server-side names of the uploaded references.
 func (w workflow) build(r MediaRequest, refs map[string][]string, speech, prefix string) (map[string]node, error) {
-	vals := map[string]any{"prompt": r.Prompt, "width": r.Width, "height": r.Height, "frames": r.Frames, "seed": r.Seed, "prefix": prefix}
+	vals := map[string]any{"prompt": r.Prompt, "width": r.Width, "height": r.Height, "frames": r.Frames, "seconds": r.Seconds, "seed": r.Seed, "prefix": prefix}
 	for name, places := range w.Set {
 		v, ok := vals[name]
 		if !ok {

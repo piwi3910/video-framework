@@ -26,6 +26,7 @@ Under **Agents and models**:
 | --- | --- | --- |
 | Renderer | `comfyui`, model `h3-reference-video` | MiniMax H3, Radeon AI PRO R9700 |
 | Casting | `comfyui`, model `h3-image` | MiniMax H3 Image, same card |
+| Composer | `comfyui`, model `ace-music`, capability Music | ACE Music v1 Flash. Not yet run on a real server |
 | Checker | `checks`, the service in `checks/` | CPU, about 5 s for a 5 s take on 2 cores |
 | Set renderer | `sets`, the service in `sets/` | Blender 5.3.1 on 2 CPU cores: about 25 s for a full still, 30 s for a 5 s clip |
 | Writer, Reviewer, Rule checker, Repair | `openai`, any vLLM server; vision for the two checkers | Qwen3.6-35B |
@@ -62,6 +63,12 @@ Another ComfyUI model needs only a new file in `workflows/`.
 
 Approve a take of every shot, then choose **Export episode** on the episode page. The video is in `data/projects/<name>/episodes`, and the page has a player and a download link.
 
+**Captions** are in the picture unless you switch them off. An `.srt` file with the same words lies next to the video, for YouTube. The times come from the Voice agent's recording, or from the words the Checker heard. The font, Noto Sans Bold, has Latin, Greek and Cyrillic letters. Lines in other scripts get no captions.
+
+**Music**: choose **Compose** on the episode page. The Chat agent's model reads the story and your brief, and the Composer makes an instrumental track. The first track is used by itself. With several, choose one. Exports keep it quiet, and quieter still while someone speaks.
+
+For the Composer, put `ace_music_v1_flash_int8_convrot.safetensors` (6.9 GB, from [Comfy-Org/ACE-Music-V1-Flash](https://huggingface.co/Comfy-Org/ACE-Music-V1-Flash)) in ComfyUI's `models/checkpoints`. Add a model with the adapter `comfyui`, the model `ace-music` and the capability Music, and point the Composer to it.
+
 Deleted projects, episodes, shots and items leave their files in `data/trash`. Empty that folder yourself when you need the space.
 
 ## Where things are
@@ -70,6 +77,8 @@ Deleted projects, episodes, shots and items leave their files in `data/trash`. E
 | --- | --- |
 | `internal/pipeline` | what each agent does, the prompt builder and the pass/fail rules |
 | `internal/pipeline/export.go` | joins the shots of an episode with ffmpeg |
+| `internal/pipeline/captions.go`, `fonts` | captions and their font |
+| `internal/pipeline/music.go` | composing music, and mixing it under an episode |
 | `internal/queue`, `internal/store/jobs.go` | running jobs, and choosing the next one |
 | `internal/adapter` | model servers |
 | `checks` | Python service that measures faces, words, voices, freezes, black frames and cuts |

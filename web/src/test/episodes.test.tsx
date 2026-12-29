@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, test } from 'vitest';
-import { exported, installMockApi } from './mockApi';
+import { exported, installMockApi, song } from './mockApi';
 import { renderApp } from './render';
 
 const EPISODE = '/projects/p1/episodes/e1';
@@ -38,6 +38,7 @@ test('shows the newest finished export with what is missing, and older ones to d
   expect((await within(section).findByLabelText('Export 3')).getAttribute('src')).toBe('/api/files/export3');
   const link = within(section).getByRole('link', { name: 'Download export 3' });
   expect([link.getAttribute('href'), link.getAttribute('download')]).toEqual(['/api/files/export3', '1-the-letter-v3.mp4']);
+  expect(within(section).getByRole('link', { name: 'Download the captions of export 3' }).getAttribute('download')).toBe('1-the-letter-v3.srt');
   expect(within(section).getByText('This export is outdated')).toBeTruthy();
   expect(within(section).getByText('1 shot left out')).toBeTruthy();
   expect(within(section).getByText(/The light goes on/)).toBeTruthy();
@@ -54,6 +55,56 @@ test('a new export keeps the last finished one in view', async () => {
   const section = await exportSection();
   expect(await within(section).findByText('42%')).toBeTruthy();
   expect(within(section).getByLabelText('Export 1')).toBeTruthy();
+});
+
+test('captions and music are on, and can be switched off', async () => {
+  const { db, sent } = installMockApi();
+  renderApp(EPISODE);
+  const user = userEvent.setup();
+  const open = async () => {
+    await user.click(await within(await exportSection()).findByRole('button', { name: 'Export episode' }));
+    return screen.getByRole('dialog');
+  };
+  let dialog = await open();
+  expect(within(dialog).getByRole<HTMLInputElement>('checkbox', { name: /Music/ }).disabled).toBe(true);
+  expect(within(dialog).getByRole<HTMLInputElement>('checkbox', { name: /Captions/ }).checked).toBe(true);
+  await user.click(within(dialog).getByRole('button', { name: 'Export episode' }));
+  await within(dialog).findByText(/Not approved/);
+  await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+  db.music = [song(1, { chosen: true })];
+  await user.click(within(await screen.findByRole('region', { name: 'Music' })).getByRole('button', { name: 'Compose' }));
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Compose' })); // refetches the tracks
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  dialog = await open();
+  const music = within(dialog).getByRole<HTMLInputElement>('checkbox', { name: /Music/ });
+  expect(music.checked).toBe(true);
+  await user.click(music);
+  await user.click(within(dialog).getByRole('checkbox', { name: /Captions/ }));
+  await user.click(within(dialog).getByRole('button', { name: 'Export episode' }));
+  await within(dialog).findByText(/Not approved/);
+  expect(sent('POST').filter((call) => call.path.endsWith('/exports')).map((call) => call.body)).toEqual([{ include_unapproved: false, captions: true }, { include_unapproved: false, captions: false, music: false }]);
+});
+
+test('composing shows the jobs, and finished tracks can be played, used and deleted', async () => {
+  const { db, sent } = installMockApi();
+  db.music = [song(2), song(1, { chosen: true })];
+  renderApp(EPISODE);
+  const user = userEvent.setup();
+  const section = await screen.findByRole('region', { name: 'Music' });
+  expect((await within(section).findByLabelText('Play track 2')).getAttribute('src')).toBe('/api/files/song2');
+  const first = within(section).getByRole('listitem', { name: 'Track 1' });
+  expect(within(first).getByText('Used in exports')).toBeTruthy();
+  await user.click(within(section).getByRole('button', { name: 'Use track 2' }));
+  expect(await within(section).findByRole('button', { name: 'Use track 1' })).toBeTruthy();
+  const dialog = await chooseDelete(user, 'track 1', 'Delete track');
+  await user.click(within(dialog).getByRole('button', { name: 'Delete track' }));
+  await waitFor(() => expect(within(section).queryByRole('listitem', { name: 'Track 1' })).toBeNull());
+  await user.click(within(section).getByRole('button', { name: 'Compose' }));
+  await user.type(screen.getByLabelText('Brief'), 'Only a cello');
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Compose' }));
+  expect(await within(section).findByText('Plan music')).toBeTruthy();
+  expect(within(section).getByText('Make music')).toBeTruthy();
+  expect(sent('POST').map((call) => [call.path, call.body])).toEqual([['/api/music/m2/choose', {}], ['/api/episodes/e1/music', { brief: 'Only a cello' }]]);
 });
 
 test('deleting a scene asks first', async () => {

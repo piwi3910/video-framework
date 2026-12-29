@@ -28,7 +28,11 @@ PATCH changes only the fields sent.
 | GET, PATCH `/episodes/{id}` | title?, synopsis? | Episode |
 | DELETE `/episodes/{id}` | | 204, with its scenes, shots, takes and exports |
 | GET `/episodes/{id}/exports` | | Export[], newest first |
-| POST `/episodes/{id}/exports` | include_unapproved?, priority?, run_after? | Export, and one job of type `export`. 409 while a shot has no approved take. With `include_unapproved` those shots use their newest take with a video, and shots without one are listed in `missing` |
+| POST `/episodes/{id}/exports` | include_unapproved?, captions?, music?, priority?, run_after? | Export, and one job of type `export`. 409 while a shot has no approved take. With `include_unapproved` those shots use their newest take with a video, and shots without one are listed in `missing`. `captions` is true by default. `music` is true by default when a track is chosen, and asking for it without one gives 409 |
+| GET `/episodes/{id}/music` | | Music[], newest first |
+| POST `/episodes/{id}/music` | brief?, seconds? (10 to 600, by default the planned length of the episode and 2 s more), priority?, run_after? | Music, and two jobs, `score` and `music`. 409 while the Composer or Chat agent has no model |
+| POST `/music/{id}/choose` | | Music. Exports use this track from now on |
+| DELETE `/music/{id}` | | 204. 409 while its jobs or an export that uses it aren't finished |
 | GET, POST `/episodes/{id}/scenes` | title, description? | Scene |
 | GET, PATCH `/scenes/{id}` | title?, description? | Scene |
 | DELETE `/scenes/{id}` | | 204, with its shots and takes |
@@ -59,7 +63,9 @@ PATCH changes only the fields sent.
 | GET `/events` | | Server-sent events; `data:` is a ChangeEvent. Refetch what changed |
 
 An export fixes its takes when it is queued. Its `status` follows its job (`job_id`): cancel, retry and progress go through `/jobs`.
-`duration_s` and the shots' times are planned until it is done. `outdated` means that the same export would now use other takes; it is only worked out for exports up to and including the newest finished one.
+`duration_s` and the shots' times are planned until it is done. `outdated` means that the same export would now use other takes, or that another track was chosen; it is only worked out for exports up to and including the newest finished one.
+
+`subtitles` is the `.srt` file. `uncaptioned` lists shots whose lines have no captions, and the job's output has the reasons under `without_captions` and the levels of the mix under `music`.
 
 Every DELETE answers 409 with the reason while something that isn't finished (a job or an export) still needs what is being deleted.
 It also deletes the finished jobs of what is gone. Media moves to `trash/<time>/` in the data folder; nothing empties that folder.
@@ -84,7 +90,7 @@ The `checks` adapter talks to the service in [`checks`](../checks). Another serv
 | `face_<i>_<n>` | picture `n` of person `i`, both from 0 |
 | `voice_<i>` | voice sample of person `i` |
 
-It returns `{"measured": {...}, "findings": [{"code", "severity", "detail"}]}`. Errors are `{"error"}`: 400 bad form or spec, 411 no length, 413 too large, 422 a file that can't be read.
+It returns `{"measured": {...}, "findings": [{"code", "severity", "detail"}]}`. `measured.words` is `[{"word", "start", "end"}]`, in seconds, and gives captions their times when a take has no recorded voice. Errors are `{"error"}`: 400 bad form or spec, 411 no length, 413 too large, 422 a file that can't be read.
 
 | Code | Fails when | Warns when |
 | --- | --- | --- |

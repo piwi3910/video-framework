@@ -14,6 +14,7 @@ import { DeleteMenu } from '../ui/delete';
 import { FormDialog } from '../ui/overlay';
 import { NOW, RunDialog, ScheduleFields, toRunOptions } from '../ui/schedule';
 import { ExportSection } from './Exports';
+import { MusicSection } from './Music';
 import { EpisodeDialog } from './Project';
 
 function SceneDialog({ episodeId, scene, onClose }: { episodeId: ID; scene?: Scene; onClose: () => void }) {
@@ -169,7 +170,7 @@ export default function Episode() {
           : (
             <>
               {episode.synopsis && <p className="st-text">{episode.synopsis}</p>}
-              {scenes.data && scenes.data.length > 0 && <ExportSection episodeId={episodeId} />}
+              {scenes.data && scenes.data.length > 0 && <><ExportSection episodeId={episodeId} /><MusicSection episodeId={episodeId} /></>}
               <Load query={scenes}>
                 {(list) => list.length === 0
                   ? <EmptyState icon="clapperboard" title="No scenes yet" description="A scene is one place and time. Add one, then write its shots from a brief." action={add} />

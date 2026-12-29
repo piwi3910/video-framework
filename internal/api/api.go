@@ -400,6 +400,7 @@ func New(s *store.Store, q *queue.Queue, p *pipeline.Pipeline, web fs.FS) http.H
 	})
 
 	a.episodeRoutes()
+	a.musicRoutes()
 	a.chatRoutes()
 	a.setRoutes()
 	a.mu.HandleFunc("GET /api/files/{id}", a.file)

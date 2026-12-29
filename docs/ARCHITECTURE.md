@@ -35,9 +35,15 @@ Stills use Cycles with real light, and clips use Workbench, which is flat but ov
 One `export` job (plain code, ffmpeg) turns the approved takes of an episode into one video, hard cuts only.
 
 1. Each take becomes a segment with the project's frame size, 24 fps and 48 kHz stereo, and an exact number of frames and samples, so picture and sound can't drift apart. The sound is measured, then set to -16 LUFS (peaks at -1.5 dBTP) with a 20 ms fade at both ends. A clip below -40 LUFS keeps its level: raising it would only raise noise. Stills from the practice model last as long as their shot.
-2. The segments are joined without encoding the picture again (H.264 CRF 16), and the sound is encoded once (AAC 256k).
+2. Captions are drawn while a segment is made, so the picture is still encoded only once. A line is split into phrases of up to four words, spread over its time by the number of characters. A phrase that would show for less than 0.35 s joins its neighbour. In an upright video the text stays above the bottom fifth and off the right edge, where the apps put their buttons.
+3. The segments are joined without encoding the picture again (H.264 CRF 16), and the sound is encoded once (AAC 256k).
+4. A chosen track is cut or looped to the length of the episode and set to -30 LUFS. The episode's sound pushes it down by about 8 dB (attack 80 ms, release 500 ms). The voices set the level of the mix at -16 LUFS. Measured over a whole episode with long pauses, the number can be up to 3 LU lower, because quiet music then counts too. A limiter at four times the sample rate keeps true peaks under -1.5 dBTP. An episode without any sound gets its music at -16 LUFS.
 
 It works in `data/tmp`, which is emptied at every start. An interrupted export starts from the beginning. An export's status is read from its job, so the two can't disagree.
+
+## Music
+
+A track belongs to an episode and takes two jobs. `score` uses the Chat agent's model with the Composer's instructions to choose style, instruments, tempo, key and mood from the story and the user's brief. Code writes the caption from that, so "instrumental, no vocals" is always in it. `music` renders the caption. A track's status is read from its second job. An export fixes its track when it is queued, like its takes.
 
 ## Deleting
 

@@ -54,6 +54,11 @@ var migrations = []string{
 	`CREATE TABLE messages(id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id), agent TEXT NOT NULL, target TEXT NOT NULL, target_id TEXT NOT NULL, author TEXT NOT NULL, text TEXT NOT NULL, picture_id TEXT REFERENCES files(id), marked_id TEXT REFERENCES files(id), marks TEXT NOT NULL, changes TEXT NOT NULL, state TEXT NOT NULL, error TEXT NOT NULL DEFAULT '', job_id TEXT, seq INTEGER NOT NULL, created_at TEXT NOT NULL);
 	CREATE INDEX messages_thread ON messages(target_id, agent, seq)`,
 	`ALTER TABLE versions ADD COLUMN set_code TEXT`,
+	`ALTER TABLE exports ADD COLUMN captions INTEGER NOT NULL DEFAULT 0;
+	ALTER TABLE exports ADD COLUMN uncaptioned TEXT NOT NULL DEFAULT '[]';
+	ALTER TABLE exports ADD COLUMN subtitles_id TEXT REFERENCES files(id);
+	ALTER TABLE exports ADD COLUMN music_id TEXT NOT NULL DEFAULT ''`,
+	`CREATE TABLE music(id TEXT PRIMARY KEY, episode_id TEXT NOT NULL REFERENCES episodes(id), job_id TEXT NOT NULL REFERENCES jobs(id), number INTEGER NOT NULL, brief TEXT NOT NULL, caption TEXT NOT NULL DEFAULT '', seconds REAL NOT NULL, media_id TEXT REFERENCES files(id), chosen INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, UNIQUE(episode_id, number))`,
 }
 
 func migrate(db *sql.DB) error {
@@ -305,6 +310,7 @@ func (s *Store) writeSnapshot(projectID string) {
 		domain.Episode
 		Scenes  []sceneX        `json:"scenes"`
 		Exports []domain.Export `json:"exports"`
+		Music   []domain.Music  `json:"music"`
 	}
 	var out struct {
 		Project  domain.Project                  `json:"project"`
@@ -343,6 +349,9 @@ func (s *Store) writeSnapshot(projectID string) {
 		for _, e := range eps {
 			x := epX{Episode: e}
 			if x.Exports, err = t.Exports(e.ID); err != nil {
+				return err
+			}
+			if x.Music, err = t.MusicOf(e.ID); err != nil {
 				return err
 			}
 			scs, err := t.Scenes(e.ID)

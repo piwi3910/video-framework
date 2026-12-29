@@ -42,6 +42,7 @@ func New(s *store.Store, q *queue.Queue) *Pipeline {
 		"chat": p.chat, "voice": p.speech,
 	}
 	q.Handlers["export"] = p.export
+	q.Handlers["score"], q.Handlers["music"] = p.score, p.compose
 	q.Handlers["set_build"], q.Handlers["set_render"] = p.buildSet, p.renderSet
 	q.OnFailed = p.failed
 	return p
@@ -279,6 +280,8 @@ func (p *Pipeline) failed(t *store.T, j domain.Job) error {
 		return exportChanged(t, j)
 	case "chat":
 		return chatFailed(t, j)
+	case "score", "music":
+		return musicChanged(t, j)
 	}
 	if j.TakeID == nil || j.ShotID == nil {
 		return nil
@@ -309,6 +312,9 @@ func (p *Pipeline) failed(t *store.T, j domain.Job) error {
 func (p *Pipeline) Resumed(t *store.T, j domain.Job) error {
 	if j.Type == "export" {
 		return exportChanged(t, j)
+	}
+	if j.Type == "score" || j.Type == "music" {
+		return musicChanged(t, j)
 	}
 	if j.Type == "chat" {
 		var in chatInput

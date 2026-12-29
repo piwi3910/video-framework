@@ -38,8 +38,17 @@ type exportInput struct {
 
 func isPicture(f *domain.AssetFile) bool { return strings.HasPrefix(f.Mime, "image/") }
 
-// Export queues one video of an episode with the takes that are chosen now.
-func (p *Pipeline) Export(t *store.T, episodeID string, unapproved bool, w When) (x domain.Export, err error) {
+// ExportOptions are the user's choices for one video. Captions and music are on unless they are switched off.
+type ExportOptions struct {
+	IncludeUnapproved bool  `json:"include_unapproved"`
+	Captions          *bool `json:"captions"`
+	Music             *bool `json:"music"`
+	When
+}
+
+// Export queues one video of an episode with the takes and the music that are chosen now.
+func (p *Pipeline) Export(t *store.T, episodeID string, o ExportOptions) (x domain.Export, err error) {
+	unapproved, w := o.IncludeUnapproved, o.When
 	e, err := t.Episode(episodeID)
 	if err != nil {
 		return
@@ -51,7 +60,15 @@ func (p *Pipeline) Export(t *store.T, episodeID string, unapproved bool, w When)
 	if len(shots) == 0 {
 		return x, domain.Busy("This episode has no shots yet.")
 	}
-	x = domain.Export{ID: store.NewID(), EpisodeID: e.ID, IncludeUnapproved: unapproved, Shots: []domain.ExportShot{}, Missing: []string{}}
+	x = domain.Export{ID: store.NewID(), EpisodeID: e.ID, IncludeUnapproved: unapproved, Shots: []domain.ExportShot{}, Missing: []string{}, Captions: o.Captions == nil || *o.Captions}
+	if o.Music == nil || *o.Music {
+		if x.MusicID, err = t.ChosenMusic(e.ID); err != nil {
+			return
+		}
+		if x.MusicID == "" && o.Music != nil {
+			return x, domain.Busy("This episode has no music yet. Compose a track first, or export without music.")
+		}
+	}
 	waiting := []string{}
 	for _, s := range shots {
 		if !s.Approved && !unapproved {
@@ -112,10 +129,13 @@ func (p *Pipeline) export(ctx context.Context, r queue.Run) (res queue.Result, e
 	var ep domain.Episode
 	var proj domain.Project
 	var media []domain.AssetFile
+	var track *domain.AssetFile
+	said, quiet := [][]phrase{}, []map[string]string{}
 	err = p.S.Do(ctx, func(t *store.T) (err error) {
 		if x, err = t.Export(in.ExportID); err != nil {
 			return
 		}
+		x.Uncaptioned = []string{} // a retry finds them again
 		if ep, err = t.Episode(x.EpisodeID); err != nil {
 			return
 		}
@@ -131,6 +151,28 @@ func (p *Pipeline) export(ctx context.Context, r queue.Run) (res queue.Result, e
 				return err
 			}
 			media = append(media, *k.Media)
+			if !x.Captions {
+				continue
+			}
+			ps, missing, err := phrasesOf(t, k)
+			if err != nil {
+				return err
+			}
+			if missing != "" {
+				x.Uncaptioned = append(x.Uncaptioned, s.Title)
+				quiet = append(quiet, map[string]string{"title": s.Title, "reason": missing})
+			}
+			said = append(said, ps)
+		}
+		if x.MusicID != "" {
+			m, err := t.Music(x.MusicID)
+			if errors.Is(err, domain.ErrNotFound) || err == nil && m.Media == nil {
+				return queue.Permanent{Err: errors.New("The music was deleted. Start a new export.")}
+			}
+			if err != nil {
+				return err
+			}
+			track = m.Media
 		}
 		return
 	})
@@ -164,6 +206,7 @@ func (p *Pipeline) export(ctx context.Context, r queue.Run) (res queue.Result, e
 	}
 	list := "ffconcat version 1.0\n"
 	frames, notes := 0, []map[string]any{}
+	words := []phrase{} // of the whole episode
 	for i := range x.Shots {
 		s := &x.Shots[i]
 		c, err := probe(ctx, p.S.Abs(media[i]))
@@ -185,6 +228,18 @@ func (p *Pipeline) export(ctx context.Context, r queue.Run) (res queue.Result, e
 			gain, note["lufs"] = m.filter(), m.I
 			note["evened"] = gain != ""
 		}
+		if x.Captions {
+			if ps := inClip(said[i], c.seconds()); len(ps) > 0 {
+				if c.captions, err = burn(dir, fmt.Sprintf("%04d.ass", i), ps, w, h); err != nil {
+					return res, err
+				}
+				note["captions"] = len(ps)
+				at := float64(frames) / exportFPS
+				for _, q := range ps {
+					words = append(words, phrase{q.text, at + q.start, at + q.end})
+				}
+			}
+		}
 		name := fmt.Sprintf("%04d.mov", i)
 		if err := c.segment(ctx, gain, filepath.Join(dir, name), func(sec float64) {
 			progress(done + share*(shareSound+(1-shareSound)*min(1, sec/c.seconds())))
@@ -203,9 +258,18 @@ func (p *Pipeline) export(ctx context.Context, r queue.Run) (res queue.Result, e
 	if err = os.WriteFile(txt, []byte(list), 0o644); err != nil {
 		return
 	}
+	join, from := []string{"-v", "error", "-protocol_whitelist", "file", "-f", "concat", "-i", "file:" + txt}, "0:a"
+	var mixed *mixNote
+	if track != nil {
+		file, n, err := mix(ctx, dir, txt, p.S.Abs(*track), x.DurationS)
+		if err != nil {
+			return res, err
+		}
+		n.Track, mixed = track.Name, &n
+		join, from = append(join, "-i", "file:"+file), "1:a"
+	}
 	if _, err = ffmpeg(ctx, func(sec float64) { progress(shareJoined + (1-shareJoined)*sec/x.DurationS) },
-		"-v", "error", "-protocol_whitelist", "file", "-f", "concat", "-i", "file:"+txt, "-map", "0:v", "-map", "0:a", "-map_metadata", "-1",
-		"-c:v", "copy", "-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart", "file:"+out); err != nil {
+		append(join, "-map", "0:v", "-map", from, "-map_metadata", "-1", "-c:v", "copy", "-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart", "file:"+out)...); err != nil {
 		return res, fmt.Errorf("join the shots: %w", err)
 	}
 	f, err := os.Open(out)
@@ -220,10 +284,23 @@ func (p *Pipeline) export(ctx context.Context, r queue.Run) (res queue.Result, e
 		return
 	}
 	x.Media = &file
+	if len(words) > 0 {
+		s, err := p.S.WriteBeside(file, ".srt", "application/x-subrip", []byte(srt(words)))
+		if err != nil {
+			p.S.RemoveFile(file)
+			return res, err
+		}
+		x.Subtitles = &s
+	}
 	return queue.Result{
-		Output:  map[string]any{"file": file.Name, "duration_s": x.DurationS, "width": w, "height": h, "shots": notes, "missing": x.Missing},
-		Apply:   func(t *store.T) error { return t.FinishExport(x) },
-		Discard: func() { p.S.RemoveFile(file) },
+		Output: map[string]any{"file": file.Name, "duration_s": x.DurationS, "width": w, "height": h, "shots": notes, "missing": x.Missing, "without_captions": quiet, "music": mixed},
+		Apply:  func(t *store.T) error { return t.FinishExport(x) },
+		Discard: func() {
+			p.S.RemoveFile(file)
+			if x.Subtitles != nil {
+				p.S.RemoveFile(*x.Subtitles)
+			}
+		},
 	}, nil
 }
 
@@ -237,6 +314,8 @@ type clip struct {
 	w, h    int
 	srcW    int
 	srcH    int
+
+	captions string // the filter that draws them, or empty
 }
 
 // fit fills the frame when the shapes nearly match: 768x1344 is a hair wider than 9:16, and black
@@ -346,8 +425,8 @@ func (c clip) segment(ctx context.Context, gain, out string, progress func(float
 	}
 	in = append(in, "-protocol_whitelist", "file", "-i", "file:"+c.path)
 	video := fmt.Sprintf("[0:v:0]fps=%d:start_time=0,scale=w=iw*sar:h=ih,setsar=1,scale=%d:%d:force_original_aspect_ratio=%s:flags=lanczos:in_color_matrix=%s:out_color_matrix=bt709:out_range=tv,"+
-		"crop=min(iw\\,%d):min(ih\\,%d),pad=%d:%d:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709,tpad=stop=-1:stop_mode=clone,trim=end_frame=%d[v]",
-		exportFPS, c.w, c.h, c.fit(), c.matrix, c.w, c.h, c.w, c.h, c.frames)
+		"crop=min(iw\\,%d):min(ih\\,%d),pad=%d:%d:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709,tpad=stop=-1:stop_mode=clone,trim=end_frame=%d%s[v]",
+		exportFPS, c.w, c.h, c.fit(), c.matrix, c.w, c.h, c.w, c.h, c.frames, c.captions)
 	sound := fmt.Sprintf("anullsrc=r=%d:cl=stereo", exportRate)
 	if c.sound {
 		sound = steadySound + gain + ",apad"

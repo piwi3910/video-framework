@@ -182,6 +182,15 @@ def spoken(heard: list[Word], lines: list[Line], lang: str | None, seconds: floa
     return out
 
 
+def word_times(heard: list[Word], seconds: float) -> list[dict]:
+    """When each word is said, for captions. Whisper can place the last word past the end."""
+    out = []
+    for w in heard:
+        start = min(max(0.0, float(w.start)), seconds)
+        out.append({"word": w.text, "start": round(start, 2), "end": round(min(max(start, float(w.end)), seconds), 2)})
+    return out
+
+
 class Checker:
     def __init__(self, folder: Path) -> None:
         import sherpa_onnx
@@ -301,6 +310,7 @@ class Checker:
         return {
             "measured": {
                 "frames": n, "seconds": round(n / fps, 2), **face_nums, "heard": " ".join(w.text for w in heard),
+                "words": word_times(heard, n / fps),
                 "speech_ends": round(heard[-1].end, 2) if heard else None, "voices": voice_rows, **motion_nums, "took_s": round(time.monotonic() - began, 1),
             },
             "findings": face_finds + spoken(heard, lines, lang, n / fps) + voice_finds + motion_finds,

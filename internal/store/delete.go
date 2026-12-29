@@ -61,7 +61,7 @@ func (t *T) dropFiles(ids []string) error {
 	for _, id := range ids {
 		var path string
 		var uses int
-		err := t.one(`SELECT path, (SELECT COUNT(*) FROM version_files WHERE file_id=?1) + (SELECT COUNT(*) FROM takes WHERE media_id=?1 OR voice_id=?1) + (SELECT COUNT(*) FROM exports WHERE media_id=?1) FROM files WHERE id=?1`, []any{id}, &path, &uses)
+		err := t.one(`SELECT path, (SELECT COUNT(*) FROM version_files WHERE file_id=?1) + (SELECT COUNT(*) FROM takes WHERE media_id=?1 OR voice_id=?1) + (SELECT COUNT(*) FROM exports WHERE media_id=?1 OR subtitles_id=?1) + (SELECT COUNT(*) FROM music WHERE media_id=?1) FROM files WHERE id=?1`, []any{id}, &path, &uses)
 		if err != nil {
 			return err
 		}
@@ -218,9 +218,15 @@ func (t *T) DeleteEpisode(id string) error {
 		if x.Status == domain.ExportWorking {
 			return domain.Busy("An export of this episode isn't finished. Cancel it or wait.")
 		}
-		if x.Media != nil {
-			files = append(files, x.Media.ID)
+		for _, f := range []*domain.AssetFile{x.Media, x.Subtitles} {
+			if f != nil {
+				files = append(files, f.ID)
+			}
 		}
+	}
+	tracks, err := t.MusicOf(id)
+	if err != nil {
+		return err
 	}
 	if err := t.exec(`DELETE FROM exports WHERE episode_id=?`, id); err != nil {
 		return err
@@ -232,6 +238,11 @@ func (t *T) DeleteEpisode(id string) error {
 	}
 	if err := t.dropFiles(files); err != nil {
 		return err
+	}
+	for _, m := range tracks {
+		if err := t.DeleteMusic(m.ID); err != nil {
+			return err
+		}
 	}
 	if err := t.dropScenes(e.ProjectID, `episode_id=?1`, id); err != nil {
 		return err
@@ -298,6 +309,7 @@ func (t *T) DeleteProject(id, confirm string) error {
 	const its = `(SELECT id FROM items WHERE project_id=?1)`
 	if err := t.execAll(id,
 		`DELETE FROM exports WHERE episode_id IN `+eps,
+		`DELETE FROM music WHERE episode_id IN `+eps,
 		`DELETE FROM takes WHERE shot_id IN `+shs,
 		`DELETE FROM shot_refs WHERE shot_id IN `+shs,
 		`DELETE FROM shots WHERE scene_id IN `+scs,

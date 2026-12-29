@@ -12,6 +12,7 @@ export const keys = {
   setPreview: (versionId: ID, camera: string) => ['set-preview', versionId, camera] as const,
   itemVersions: (id: ID) => ['items', id, 'versions'] as const,
   exports: (episodeId: ID) => ['exports', episodeId] as const,
+  music: (episodeId: ID) => ['music', episodeId] as const,
   scenes: (episodeId: ID) => ['episodes', episodeId, 'scenes'] as const,
   shots: (sceneId: ID) => ['scenes', sceneId, 'shots'] as const,
   shot: (id: ID) => ['shots', id] as const,
@@ -53,6 +54,9 @@ export function invalidationsFor(event: ChangeEvent): Invalidation[] {
       return [{ queryKey: ['chat', id] }];
     case 'export':
       return [{ queryKey: ['exports'] }];
+    case 'music':
+      // An export is outdated when another track is chosen.
+      return [{ queryKey: ['music'] }, { queryKey: ['exports'] }];
     case 'job':
       return [{ queryKey: ['jobs'] }, { queryKey: keys.queue }];
     case 'queue':

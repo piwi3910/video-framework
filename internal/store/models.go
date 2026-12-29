@@ -102,7 +102,7 @@ func (t *T) SaveModel(m domain.Model) (domain.Model, error) {
 		return m, domain.Bad("A model needs a name.")
 	}
 	if len(m.Capabilities) == 0 {
-		return m, domain.Bad("Say what the model can do: text, vision, image, video, audio, measure or set.")
+		return m, domain.Bad("Say what the model can do: text, vision, image, video, audio, music, measure or set.")
 	}
 	for _, c := range m.Capabilities {
 		if !slices.Contains(domain.Capabilities, c) {
@@ -208,6 +208,8 @@ var AgentDefaults = map[string]domain.Agent{
 		Instructions: ""},
 	domain.RoleVoice: {Name: "Voice", Needs: domain.CapAudio, MaxAttempts: 3, Description: "Speaks the lines in each character's voice before the picture is made, so lips follow a clean recording. Without a model, the renderer makes the voices itself.",
 		Instructions: ""},
+	domain.RoleComposer: {Name: "Composer", Needs: domain.CapMusic, MaxAttempts: 2, Description: "Makes background music for an episode. The Chat agent's model reads the story and writes the order for the music with these instructions. Without a model, episodes have no music.",
+		Instructions: "You order background music for a short drama from a composer. The music lies under dialogue, so keep it restrained: few instruments, a slow or steady pulse, no lead melody that fights with voices, and nothing bright in the range of speech. Follow the story: say how the mood moves from the first scene to the last, and let the music hold back where people talk. One style, one tempo and one key for the whole track. Name real instruments and playing styles, never artists, songs or feelings alone. The user's brief decides when it differs from this."},
 	domain.RoleReviewer: {Name: "Reviewer", Needs: domain.CapVision, MaxAttempts: 3, Description: "Describes a finished take without knowing what was asked for.",
 		Instructions: "Describe only what is visible in these frames of one film shot. Count every person, including anyone partly visible, blurred or seen from behind at the edge. Look at hands, faces, clothes, clocks, watches and text for anything malformed. Compare the frames in order and report anything that appears, vanishes or changes shape."},
 	domain.RoleRuleChecker: {Name: "Rule checker", Needs: domain.CapVision, MaxAttempts: 3, Description: "Checks a take against the rules of the library items it uses.",
@@ -224,7 +226,7 @@ var AgentDefaults = map[string]domain.Agent{
 		Instructions: ""},
 }
 
-var AgentOrder = []string{domain.RoleWriter, domain.RoleCasting, domain.RoleVoice, domain.RoleDrafter, domain.RoleRenderer, domain.RoleReviewer, domain.RoleRuleChecker, domain.RoleChecker, domain.RoleRepair, domain.RoleSetBuilder, domain.RoleSetRenderer, domain.RoleChat}
+var AgentOrder = []string{domain.RoleWriter, domain.RoleCasting, domain.RoleVoice, domain.RoleDrafter, domain.RoleRenderer, domain.RoleReviewer, domain.RoleRuleChecker, domain.RoleChecker, domain.RoleRepair, domain.RoleSetBuilder, domain.RoleSetRenderer, domain.RoleComposer, domain.RoleChat}
 
 func (t *T) Agent(role string) (domain.Agent, error) {
 	a, ok := AgentDefaults[role]

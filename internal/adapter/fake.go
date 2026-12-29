@@ -86,6 +86,8 @@ func (f Fake) Chat(ctx context.Context, m domain.Model, r ChatRequest) (json.Raw
 			c = append(c, map[string]any{"rule": n, "seen": "it is as described", "answer": "yes"})
 		}
 		out = map[string]any{"checks": c}
+	case domain.RoleComposer:
+		out = map[string]any{"style": "Quiet cinematic underscore", "instruments": "felt piano, soft strings, low synth pad", "bpm": 72, "key": "D minor", "mood_curve": "Starts still and uneasy, grows a little warmer, ends open.", "mix": "Soft and dark, with room for voices."}
 	case domain.RoleSetBuilder:
 		return json.RawMessage(practiceSet), nil
 	case domain.RoleRepair:
@@ -110,6 +112,9 @@ func (f Fake) Media(ctx context.Context, m domain.Model, r MediaRequest, _ strin
 	}
 	if r.Kind == "speech" {
 		return Blob{"audio/wav", tone(0.3 * float64(len(strings.Fields(r.Prompt))))}, nil
+	}
+	if r.Kind == "music" {
+		return Blob{"audio/wav", chords(r.Seconds, r.Seed)}, nil
 	}
 	h := fnv.New32a()
 	fmt.Fprint(h, r.Prompt, r.Seed)
@@ -149,10 +154,30 @@ func (Fake) Test(context.Context, domain.Model) (string, error) {
 	return strings.TrimSpace("The practice model is ready. It makes placeholder pictures, not real renders."), nil
 }
 
+const rate = 24000
+
 // tone is a WAV file that stands in for a spoken line.
 func tone(seconds float64) []byte {
-	const rate = 24000
-	n := int(seconds * rate)
+	return wav(int(seconds*rate), func(at float64) float64 { return 0.18 * math.Sin(2*math.Pi*220*at) })
+}
+
+// chords is a WAV file that stands in for music: four slow chords, again and again.
+func chords(seconds float64, seed int64) []byte {
+	const bar = 4.0
+	up := math.Pow(2, float64(seed%5)/12) // so two tracks don't sound the same
+	roots := [][]float64{{146.8, 174.6, 220}, {116.5, 146.8, 174.6}, {130.8, 164.8, 196}, {110, 138.6, 164.8}}
+	return wav(int(seconds*rate), func(at float64) float64 {
+		n, in := int(at/bar), math.Mod(at, bar)
+		loud := min(1, in/0.4) * min(1, (bar-in)/0.6)
+		sum := 0.0
+		for _, f := range roots[n%len(roots)] {
+			sum += math.Sin(2*math.Pi*f*up*at) + 0.3*math.Sin(4*math.Pi*f*up*at)
+		}
+		return 0.08 * loud * sum
+	})
+}
+
+func wav(n int, sample func(at float64) float64) []byte {
 	var b bytes.Buffer
 	b.WriteString("RIFF")
 	le := func(v any) { binary.Write(&b, binary.LittleEndian, v) }
@@ -165,7 +190,7 @@ func tone(seconds float64) []byte {
 	b.WriteString("data")
 	le(uint32(2 * n))
 	for i := range n {
-		le(int16(6000 * math.Sin(2*math.Pi*220*float64(i)/rate)))
+		le(int16(32767 * sample(float64(i)/rate)))
 	}
 	return b.Bytes()
 }

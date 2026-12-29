@@ -26,8 +26,12 @@ type Export struct {
 	Status            string       `json:"status"` // follows the job
 	IncludeUnapproved bool         `json:"include_unapproved"`
 	Shots             []ExportShot `json:"shots"`
-	Missing           []string     `json:"missing"`    // titles of the shots that were left out
-	DurationS         float64      `json:"duration_s"` // planned until the export is done
+	Missing           []string     `json:"missing"`     // titles of the shots that were left out
+	Captions          bool         `json:"captions"`    // the spoken words are in the picture
+	Uncaptioned       []string     `json:"uncaptioned"` // titles of the shots whose lines have no captions
+	Subtitles         *AssetFile   `json:"subtitles"`   // the same words as an .srt file
+	MusicID           string       `json:"music_id"`    // the track under the episode, or empty
+	DurationS         float64      `json:"duration_s"`  // planned until the export is done
 	Media             *AssetFile   `json:"media"`
 	Error             string       `json:"error"`
 	Outdated          bool         `json:"outdated"` // a new export would use other takes; only set up to the newest finished one

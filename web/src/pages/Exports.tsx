@@ -15,8 +15,12 @@ import { JobChain } from './jobs';
 
 function ExportDialog({ episodeId, onClose }: { episodeId: ID; onClose: () => void }) {
   const [unapproved, setUnapproved] = useState(false);
+  const [captions, setCaptions] = useState(true);
+  const [music, setMusic] = useState(true);
   const [schedule, setSchedule] = useState(NOW);
-  const start = useAction((options: RunOptions) => api.createExport(episodeId, { include_unapproved: unapproved, ...options }), {
+  const tracks = useQuery({ queryKey: keys.music(episodeId), queryFn: () => api.music(episodeId) });
+  const track = tracks.data?.find((item) => item.chosen);
+  const start = useAction((options: RunOptions) => api.createExport(episodeId, { include_unapproved: unapproved, captions, ...(music ? {} : { music }), ...options }), {
     stale: [keys.exports(episodeId), ['jobs'], keys.queue], done: (made) => `Export ${made.number} queued`, shown: true,
   });
   return (
@@ -29,13 +33,21 @@ function ExportDialog({ episodeId, onClose }: { episodeId: ID; onClose: () => vo
         checked={unapproved} onChange={(e) => setUnapproved(e.target.checked)} label="Include unapproved shots"
         hint="Uses their newest take. Shots without a video are left out."
       />
+      <Checkbox
+        checked={captions} onChange={(e) => setCaptions(e.target.checked)} label="Captions"
+        hint="Shows the spoken words in the picture, and saves them as an SRT file too."
+      />
+      <Checkbox
+        checked={music && track !== undefined} disabled={!track} onChange={(e) => setMusic(e.target.checked)} label="Music"
+        hint={track ? `Puts track ${track.number} under the sound, and lowers it while someone speaks.` : 'Compose a track in the Music section first.'}
+      />
       <ScheduleFields value={schedule} onChange={setSchedule} nowHint="Needs no model, so it does not wait for a GPU." />
     </FormDialog>
   );
 }
 
-function DownloadLink({ file, label }: { file: AssetFile; label: string }) {
-  return <a className="az-btn az-btn--secondary az-btn--sm" href={file.url} download={file.name} aria-label={label}><Icon name="download" size={13} />Download</a>;
+function DownloadLink({ file, label, text = 'Download' }: { file: AssetFile; label: string; text?: string }) {
+  return <a className="az-btn az-btn--secondary az-btn--sm" href={file.url} download={file.name} aria-label={label}><Icon name="download" size={13} />{text}</a>;
 }
 
 /** Shorts, TikTok and Reels: 3 minutes is the longest Short, and the longest Reel shown to new viewers. TikTok pays from 1 minute. */
@@ -50,13 +62,24 @@ function Newest({ item, media }: { item: Export; media: AssetFile }) {
     <div className="az-card st-export">
       <Media file={media} alt={`Export ${item.number}`} controls />
       <div className="st-export__body">
-        <div className="st-inline st-inline--spread"><h3 className="st-card__title">Export {item.number}</h3><DownloadLink file={media} label={`Download export ${item.number}`} /></div>
+        <div className="st-inline st-inline--spread">
+          <h3 className="st-card__title">Export {item.number}</h3>
+          <div className="st-inline">
+            {item.subtitles && <DownloadLink file={item.subtitles} label={`Download the captions of export ${item.number}`} text="SRT" />}
+            <DownloadLink file={media} label={`Download export ${item.number}`} />
+          </div>
+        </div>
         <div className="st-meta"><span>{duration(item.duration_s * 1000)}</span><span>{fileSize(media.size)}</span><span>{ago(item.created_at)}</span></div>
         <p className="muted">{lengthNote(item.duration_s)}</p>
-        {item.outdated && <Alert tone="warn" icon="history" title="This export is outdated">The takes of this episode changed after it was made. Export again to use them.</Alert>}
+        {item.outdated && <Alert tone="warn" icon="history" title="This export is outdated">The takes or the music of this episode changed after it was made. Export again to use them.</Alert>}
         {item.missing.length > 0 && (
           <Alert tone="warn" title={`${plural(item.missing.length, 'shot')} left out`}>
             They had no video yet: {item.missing.join(', ')}.
+          </Alert>
+        )}
+        {item.uncaptioned.length > 0 && (
+          <Alert tone="warn" title={`${plural(item.uncaptioned.length, 'shot')} without captions`}>
+            Nothing says when the lines are spoken, or the font lacks their letters: {item.uncaptioned.join(', ')}. The job of this export has the reasons.
           </Alert>
         )}
         <details className="st-details">

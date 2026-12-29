@@ -1,0 +1,153 @@
+{
+ "kind": "music",
+ "save": "13",
+ "set": {
+  "prompt": [
+   "6.caption",
+   "7.caption"
+  ],
+  "seconds": [
+   "6.duration",
+   "7.duration"
+  ],
+  "seed": [
+   "6.seed",
+   "7.seed",
+   "10.seed"
+  ],
+  "prefix": [
+   "13.filename_prefix"
+  ]
+ },
+ "graph": {
+  "1": {
+   "class_type": "CheckpointLoaderSimple",
+   "inputs": {
+    "ckpt_name": "ace_music_v1_flash_int8_convrot.safetensors"
+   }
+  },
+  "6": {
+   "class_type": "AceMusicFlashGenerateABC",
+   "inputs": {
+    "lyrics": "",
+    "max_abc_tokens": 8192,
+    "plan_mode": "generate",
+    "plan_mode.plan_temperature": 1,
+    "plan_mode.plan_top_k": 30,
+    "plan_mode.plan_top_p": 0.9,
+    "plan_mode.plan_repetition_penalty": 1,
+    "plan_mode.plan_penalty_window": 0,
+    "abc_temperature": 0.7,
+    "abc_top_k": 30,
+    "abc_top_p": 0.9,
+    "abc_repetition_penalty": 1.005,
+    "abc_penalty_window": 100,
+    "loop_depth": 2,
+    "clip": [
+     "1",
+     1
+    ]
+   }
+  },
+  "7": {
+   "class_type": "TextEncodeAceMusicFlash",
+   "inputs": {
+    "lyrics": "",
+    "use_abc": false,
+    "plan_mode": "use supplied plan",
+    "plan_mode.plan": [
+     "6",
+     1
+    ],
+    "abc": [
+     "6",
+     0
+    ],
+    "music_temperature": 1,
+    "music_top_k": 100,
+    "music_top_p": 0.95,
+    "music_repetition_penalty": 1.2,
+    "music_penalty_window": 50,
+    "abc_temperature": 0.7,
+    "abc_top_k": 30,
+    "abc_top_p": 0.9,
+    "abc_repetition_penalty": 1.005,
+    "abc_penalty_window": 100,
+    "loop_depth": 2,
+    "clip": [
+     "1",
+     1
+    ]
+   }
+  },
+  "8": {
+   "class_type": "EmptyAceMusicFlashLatentAudio",
+   "inputs": {
+    "seconds": [
+     "7",
+     1
+    ],
+    "batch_size": 1
+   }
+  },
+  "9": {
+   "class_type": "ConditioningZeroOut",
+   "inputs": {
+    "conditioning": [
+     "7",
+     0
+    ]
+   }
+  },
+  "10": {
+   "class_type": "KSampler",
+   "inputs": {
+    "steps": 15,
+    "cfg": 1,
+    "sampler_name": "ab3",
+    "scheduler": "simple",
+    "denoise": 1,
+    "model": [
+     "1",
+     0
+    ],
+    "positive": [
+     "7",
+     0
+    ],
+    "negative": [
+     "9",
+     0
+    ],
+    "latent_image": [
+     "8",
+     0
+    ]
+   }
+  },
+  "11": {
+   "class_type": "VAEDecodeAudio",
+   "inputs": {
+    "samples": [
+     "10",
+     0
+    ],
+    "vae": [
+     "1",
+     2
+    ]
+   }
+  },
+  "13": {
+   "class_type": "SaveAudioAdvanced",
+   "inputs": {
+    "format": "mp3",
+    "format.quality": "V0",
+    "audio": [
+     "11",
+     0
+    ]
+   }
+  }
+ }
+}

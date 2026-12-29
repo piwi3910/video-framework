@@ -1,6 +1,6 @@
 // A small in-memory server for tests. It never reaches the shipped bundle.
 import type {
-  Agent, AgentOverride, AssetFile, Episode, Export, FileRole, ItemKind, ItemVersion, Job, LibraryItem, Message, Model, Pool, Project, Scene, SetCode, Shot, Take,
+  Agent, AgentOverride, AssetFile, Episode, Export, FileRole, ItemKind, ItemVersion, Job, LibraryItem, Message, Model, Music, Pool, Project, Scene, SetCode, Shot, Take,
 } from '../api/types';
 
 const T0 = '2026-12-29T10:00:00Z';
@@ -35,7 +35,14 @@ export const kitchenSet: SetCode = {
 export function exported(number: number, extra: Partial<Export> = {}): Export {
   return {
     id: `x${number}`, episode_id: 'e1', job_id: `jx${number}`, number, status: 'done', include_unapproved: true, shots: [{ shot_id: 's1', take_id: 't2', title: 'The letter', start_s: 0, duration_s: 6.5 }, { shot_id: 's2', take_id: 't3', title: 'Out to the cliff', start_s: 6.5, duration_s: 60 }],
-    missing: [], duration_s: 66.5, media: { ...picture(`export${number}`, 'other', `1-the-letter-v${number}.mp4`, 'video/mp4'), size: 48_200_000 }, error: '', outdated: false, created_at: at(number), ...extra,
+    missing: [], captions: true, uncaptioned: [], subtitles: { ...picture(`srt${number}`, 'other', `1-the-letter-v${number}.srt`, 'application/x-subrip'), size: 900 }, music_id: '', duration_s: 66.5, media: { ...picture(`export${number}`, 'other', `1-the-letter-v${number}.mp4`, 'video/mp4'), size: 48_200_000 }, error: '', outdated: false, created_at: at(number), ...extra,
+  };
+}
+
+export function song(number: number, extra: Partial<Music> = {}): Music {
+  return {
+    id: `m${number}`, episode_id: 'e1', job_id: `jm${number}`, number, status: 'done', brief: 'Slow piano', caption: 'Quiet underscore. Instrumental, no vocals, 72 BPM.', seconds: 68,
+    media: picture(`song${number}`, 'audio', `music-${number}.mp3`, 'audio/mpeg'), chosen: false, error: '', created_at: at(number), ...extra,
   };
 }
 
@@ -92,6 +99,7 @@ export function createMockDb() {
     scenes: [{ id: 'sc1', episode_id: 'e1', number: 1, title: 'Kitchen, evening', description: 'Rain. Mara is alone with the letter.' }, { id: 'sc2', episode_id: 'e1', number: 2, title: 'The cliff path', description: '' }] as Scene[],
     shots, takes,
     exports: [] as Export[],
+    music: [] as Music[],
     jobs: [
       job('j6', { shot_id: 's2', take_id: 't3', type: 'review', agent: 'reviewer', title: 'Review take 1 of shot 2', status: 'waiting', depends_on: ['j5'], model_name: 'Qwen-VL-32B', progress: 0, started_at: null, finished_at: null, created_at: at(31) }),
       job('j5', { shot_id: 's2', take_id: 't3', title: 'Render take 1 of shot 2', status: 'running', progress: 0.42, finished_at: null, created_at: at(30), started_at: at(30) }),
@@ -202,6 +210,16 @@ export function handle(db: MockDb, method: string, url: string, body: any): Answ
       db.jobs.unshift(job(made.job_id, { type: 'export', agent: null, shot_id: null, take_id: null, title: 'Export episode 1: The letter', status: 'running', progress: 0.37, model_name: '', finished_at: null }));
       return ok(made, 201);
     }
+    case 'GET episodes/:id/music': return ok(db.music.filter((m) => m.episode_id === id));
+    case 'POST episodes/:id/music': {
+      const made = song(db.music.length + 1, { status: 'working', media: null, caption: '', brief: body.brief });
+      db.music.unshift(made);
+      const base = { shot_id: null, take_id: null, model_name: '', finished_at: null };
+      db.jobs.unshift(job(made.job_id, { ...base, type: 'music', agent: 'composer', title: 'Make music', status: 'waiting', depends_on: ['jplan'], progress: 0, started_at: null }), job('jplan', { ...base, type: 'score', agent: 'chat', title: 'Plan music', status: 'running', progress: 0.2 }));
+      return ok(made, 201);
+    }
+    case 'POST music/:id/choose': for (const m of db.music) m.chosen = m.id === id; return ok(one(db.music));
+    case 'DELETE music/:id': db.music = db.music.filter((m) => m.id !== id); return { status: 204 };
     case 'GET episodes/:id/scenes': return ok(db.scenes.filter((s) => s.episode_id === id));
     case 'GET scenes/:id/shots': return ok(db.shots.filter((s) => s.scene_id === id));
     case 'GET shots/:id': return one(db.shots) ? ok(one(db.shots)) : fail(404, 'not_found', 'There is no shot with this id.');

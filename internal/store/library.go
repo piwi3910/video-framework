@@ -434,6 +434,14 @@ func (s *Store) WriteFile(p domain.Project, dir, base string, r io.Reader) (f do
 	return domain.AssetFile{ID: id, Name: name, Mime: mime, Size: size, SHA256: hex.EncodeToString(h.Sum(nil)), URL: "/api/files/" + id, Path: filepath.ToSlash(filepath.Join("projects", p.Slug, dir, name))}, nil
 }
 
+// WriteBeside stores a file that belongs to another one, under the same name with another ending.
+func (s *Store) WriteBeside(f domain.AssetFile, ext, mime string, data []byte) (domain.AssetFile, error) {
+	id, sum := NewID(), sha256.Sum256(data)
+	base := func(p string) string { return strings.TrimSuffix(p, filepath.Ext(p)) + ext }
+	n := domain.AssetFile{ID: id, Name: base(f.Name), Mime: mime, Size: int64(len(data)), SHA256: hex.EncodeToString(sum[:]), URL: "/api/files/" + id, Path: base(f.Path)}
+	return n, os.WriteFile(s.Abs(n), data, 0o644)
+}
+
 func (s *Store) Abs(f domain.AssetFile) string {
 	return filepath.Join(s.Root, filepath.FromSlash(f.Path))
 }

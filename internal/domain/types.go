@@ -228,9 +228,10 @@ const (
 
 	CapMeasure = "measure"
 	CapSet     = "set"
+	CapMusic   = "music"
 )
 
-var Capabilities = []string{CapText, CapVision, CapImage, CapVideo, CapAudio, CapMeasure, CapSet}
+var Capabilities = []string{CapText, CapVision, CapImage, CapVideo, CapAudio, CapMeasure, CapSet, CapMusic}
 
 type Pool struct {
 	ID            string  `json:"id"`
@@ -287,6 +288,7 @@ const (
 	RoleVoice       = "voice"
 	RoleSetBuilder  = "set_builder"
 	RoleSetRenderer = "set_renderer"
+	RoleComposer    = "composer"
 )
 
 type Agent struct {
