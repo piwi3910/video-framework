@@ -54,6 +54,7 @@ type When struct {
 	Priority int        `json:"priority"`
 	RunAfter *time.Time `json:"run_after"`
 	Quality  string     `json:"quality"` // of the takes, final if empty
+	Takes    int        `json:"takes"`   // how many to make at once, to choose from; 1 if empty
 	after    []string   // jobs that have to end first
 }
 
@@ -83,7 +84,35 @@ func (p *Pipeline) RunShot(t *store.T, shotID string, w When) ([]domain.Job, err
 	default:
 		return nil, domain.Bad("The quality is storyboard, draft or final.")
 	}
-	return p.startTake(t, s, domain.Take{ShotID: shotID, Round: 1, Seed: seed(), Spec: s.Spec, Quality: w.Quality}, w)
+	if w.Takes < 0 || w.Takes > 4 {
+		return nil, domain.Bad("Make 1 to 4 takes at once.")
+	}
+	k := domain.Take{ShotID: shotID, Round: 1, Spec: s.Spec, Quality: w.Quality}
+	if w.Takes > 1 {
+		k.Round = MaxRounds // the user chooses, so none of them is repaired by itself
+	}
+	out := []domain.Job{}
+	for range max(1, w.Takes) {
+		k.Seed = seed()
+		js, err := p.startTake(t, s, k, w)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, js...)
+	}
+	return out, nil
+}
+
+// settle hands a shot back to the user, unless other takes of it are still being made.
+func settle(t *store.T, s domain.Shot, takeID string) error {
+	open, err := t.OtherTakesOpen(s.ID, takeID)
+	if err != nil {
+		return err
+	}
+	if open {
+		return t.SetShotStatus(s.ID, domain.ShotWorking, s.ApprovedTakeID)
+	}
+	return t.SetShotStatus(s.ID, domain.ShotNeedsYou, s.ApprovedTakeID)
 }
 
 // RunEpisode makes takes of every shot that still needs one in this quality.
@@ -328,7 +357,7 @@ func (p *Pipeline) failed(t *store.T, j domain.Job) error {
 	if err != nil {
 		return err
 	}
-	return t.SetShotStatus(s.ID, domain.ShotNeedsYou, s.ApprovedTakeID)
+	return settle(t, s, k.ID)
 }
 
 // Resumed puts the shot and take back to work after the user retries a job.
@@ -882,7 +911,7 @@ func (p *Pipeline) decide(ctx context.Context, r queue.Run) (res queue.Result, e
 			_, err := p.enqueueRepair(t, s, k, k.Round+1, When{Priority: r.Job.Priority})
 			return err
 		}
-		return t.SetShotStatus(s.ID, domain.ShotNeedsYou, s.ApprovedTakeID)
+		return settle(t, s, k.ID)
 	}}, nil
 }
 

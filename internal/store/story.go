@@ -399,3 +399,10 @@ func (t *T) SaveTake(k domain.Take) error {
 }
 
 func SameSpec(a, b domain.ShotSpec) bool { return toJSON(a) == toJSON(b) }
+
+// OtherTakesOpen reports whether another take of the shot is still being made.
+func (t *T) OtherTakesOpen(shotID, takeID string) (bool, error) {
+	var n int
+	err := t.one(`SELECT COUNT(*) FROM jobs WHERE shot_id=? AND take_id<>? AND type NOT IN ('upscale','resound') AND`+isOpen, []any{shotID, takeID}, &n)
+	return n > 0, err
+}

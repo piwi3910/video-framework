@@ -42,7 +42,7 @@ PATCH changes only the fields sent.
 | GET, PATCH `/shots/{id}` | title?, spec?, item_ids? | Shot. Items new to the shot are pinned at their approved version; the others keep the version they have. 409 while the shot is working |
 | DELETE `/shots/{id}` | | 204, with its takes, also an approved one |
 | POST `/shots/{id}/update-refs` | | Shot, re-pinned to the newest approved versions |
-| POST `/shots/{id}/run` | priority?, run_after? | Job[]. 409 while the shot is working |
+| POST `/shots/{id}/run` | priority?, run_after?, quality?, takes? (1 to 4, to choose from) | Job[]. 409 while the shot is working |
 | POST `/scenes/{id}/run` | priority?, run_after? | Job[] for every draft or needs_you shot |
 | GET `/shots/{id}/takes` | | Take[], newest first |
 | DELETE `/takes/{id}` | | 204. 409 for the approved take |

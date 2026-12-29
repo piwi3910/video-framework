@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { RunOptions } from '../api/client';
 import type { Quality } from '../api/types';
-import { Input, SegmentedControl } from '../azrty';
+import { Input, SegmentedControl, Select } from '../azrty';
 import { FormDialog } from './overlay';
 
 export interface Schedule { later: boolean; at: string; priority: string }
@@ -63,11 +63,12 @@ export function RunDialog({ title, description, submitLabel = 'Run', quality: fi
 }) {
   const [schedule, setSchedule] = useState(NOW);
   const [quality, setQuality] = useState<Quality>(first);
+  const [takes, setTakes] = useState('1');
   return (
     <FormDialog
       title={title} {...(description ? { description } : {})}
       submitLabel={schedule.later ? 'Schedule' : submitLabel} submitIcon={schedule.later ? 'calendar-clock' : 'play'}
-      onSubmit={() => onRun({ ...toRunOptions(schedule), quality })} onClose={onClose}
+      onSubmit={() => onRun({ ...toRunOptions(schedule), quality, ...(takes === '1' ? {} : { takes: Number(takes) }) })} onClose={onClose}
     >
       <div className="st-field">
         <span className="az-field__label">Quality</span>
@@ -79,6 +80,11 @@ export function RunDialog({ title, description, submitLabel = 'Run', quality: fi
         </div>
         <span className="az-field__hint">{QUALITY_HINT[quality]}</span>
       </div>
+      <Select
+        label="Takes of each shot" hint={takes === '1' ? 'One take' : 'Different takes to choose from. They are not repaired by themselves.'}
+        options={[{ value: '1', label: '1' }, { value: '2', label: '2 to choose from' }, { value: '3', label: '3 to choose from' }, { value: '4', label: '4 to choose from' }]}
+        value={takes} onChange={(e) => setTakes(e.target.value)}
+      />
       <ScheduleFields value={schedule} onChange={setSchedule} />
     </FormDialog>
   );

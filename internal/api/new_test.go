@@ -124,3 +124,35 @@ func TestMovesAndBackupAnswer(t *testing.T) {
 	do[any](e, "POST", "/backup", M{}, 409)
 	do[any](e, "GET", "/backup/db", nil, 404)
 }
+
+func TestSeveralTakesToChooseFrom(t *testing.T) {
+	e := start(t, t.TempDir())
+	e.practice(M{"fail_first_take": true})
+	s := e.story()
+	do[any](e, "POST", "/shots/"+s.shot.ID+"/run", M{"takes": 5}, 400)
+	do[any](e, "POST", "/shots/"+s.shot.ID+"/run", M{"takes": 3}, 201)
+	seen := false
+	eventually(t, "all takes are made", func() bool {
+		done := 0
+		ks := e.takes(s.shot.ID)
+		for _, k := range ks {
+			if k.Status == domain.TakePassed || k.Status == domain.TakeRejected {
+				done++
+			}
+		}
+		st := e.shot(s.shot.ID).Status
+		if done > 0 && done < 3 && st == domain.ShotWorking {
+			seen = true
+		}
+		if done < 3 && st == domain.ShotNeedsYou {
+			t.Fatalf("the shot must not come back with %d of 3 takes", done)
+		}
+		return done == 3 && st == domain.ShotNeedsYou
+	})
+	_ = seen
+	ks := e.takes(s.shot.ID)
+	if len(ks) != 3 || ks[0].Seed == ks[1].Seed || ks[1].Seed == ks[2].Seed {
+		t.Fatalf("%d takes", len(ks))
+	}
+	e.approve(ks[1].ID)
+}

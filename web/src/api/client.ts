@@ -63,7 +63,7 @@ const del = <R = void>(path: string) => request<R>('DELETE', path);
 export type ProjectInput = Partial<Pick<T.Project, 'name' | 'description' | 'style' | 'aspect' | 'language'>>;
 export interface ItemInput { kind: T.ItemKind; name: string; parent_id?: T.ID | null; description?: string; rules?: string[] }
 export type ItemPatch = Partial<Omit<ItemInput, 'kind'>> & { note?: string };
-export interface RunOptions { priority?: number; run_after?: T.Time | null; quality?: T.Quality }
+export interface RunOptions { priority?: number; run_after?: T.Time | null; quality?: T.Quality; takes?: number }
 export interface ChatInput { agent: T.AgentRole; target: T.ChatTarget; target_id: T.ID; text: string; marks?: T.Mark[]; picture?: Blob | null; marked?: Blob | null }
 export interface ShotInput { title?: string; spec?: T.ShotSpec; item_ids?: T.ID[] }
 export type ModelInput = Omit<T.Model, 'id'>;
