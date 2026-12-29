@@ -92,8 +92,11 @@ func (p *Pipeline) RunShot(t *store.T, shotID string, w When) ([]domain.Job, err
 		k.Round = MaxRounds // the user chooses, so none of them is repaired by itself
 	}
 	out := []domain.Job{}
-	for range max(1, w.Takes) {
+	for i := range max(1, w.Takes) {
 		k.Seed = seed()
+		if i > 0 {
+			k.Change = "The same words, tried again to choose from"
+		}
 		js, err := p.startTake(t, s, k, w)
 		if err != nil {
 			return nil, err
@@ -767,6 +770,9 @@ func (p *Pipeline) rules(ctx context.Context, r queue.Run) (res queue.Result, er
 	out := ruleOutput{Rules: []string{}, Checks: []RuleCheck{}}
 	var q strings.Builder
 	for _, x := range l.refs {
+		if x.Item.Kind == domain.KindVoice || x.Item.Kind == domain.KindSound {
+			continue // nobody can see those
+		}
 		for _, rule := range x.Version.Rules {
 			out.Rules = append(out.Rules, x.Item.Name+": "+rule)
 			fmt.Fprintf(&q, "%d. %s: %s\n", len(out.Rules), x.Item.Name, rule)

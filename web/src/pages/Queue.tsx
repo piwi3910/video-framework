@@ -43,7 +43,7 @@ function BackupCard() {
       {b.error && <Alert tone="bad" title="The last backup failed">{b.error}</Alert>}
       <p className="st-text muted">
         {!b.on ? 'Backups are off. Start the server with a backup folder on another disk.'
-          : b.at ? `Every night at 4. The last good one was ${ago(b.at)}: ${plural(b.files, 'file')}, ${fileSize(b.bytes)}, checked after copying.`
+          : b.at ? `Every night at 4, checked after copying. Last good one: ${ago(b.at).toLowerCase()}, ${plural(b.files, 'file')}, ${fileSize(b.bytes)}.`
             : 'Every night at 4. The first one starts within a minute.'}
       </p>
     </Section>
