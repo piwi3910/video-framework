@@ -63,6 +63,7 @@ spec:
         ports: [{containerPort: 8080}]
         readinessProbe: {httpGet: {path: /api/queue, port: 8080}, periodSeconds: 5}
         # Keys for model servers. A model names its variable in options.api_key_env.
+        env: [{name: TZ, value: Asia/Dubai}] # the nightly backup is at 4 in this zone
         envFrom: [{secretRef: {name: studio-llm-key, optional: true}}]
         resources: {requests: {cpu: "1", memory: 512Mi}, limits: {cpu: "16", memory: 8Gi}}
         volumeMounts: [{name: studio, mountPath: /studio}, {name: backup, mountPath: /backup}]

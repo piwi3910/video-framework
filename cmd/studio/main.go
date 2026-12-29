@@ -13,6 +13,7 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
+	_ "time/tzdata" // so TZ works in any container
 
 	"github.com/piwi3910/video-framework/internal/api"
 	"github.com/piwi3910/video-framework/internal/backup"
