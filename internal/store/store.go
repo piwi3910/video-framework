@@ -50,6 +50,7 @@ type Store struct {
 	db   *sql.DB
 	Root string
 	mu   sync.Mutex // guards subs and dirty
+	snap sync.Mutex // held while a project.json is written or its folder moves
 	subs map[chan domain.Event]struct{}
 
 	dirty map[string]*time.Timer
@@ -65,10 +66,11 @@ func Open(root string) (*Store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	if _, err := db.Exec(schema); err != nil {
+	if _, err := db.Exec(schema + exportSchema); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("create tables: %w", err)
 	}
+	os.RemoveAll(filepath.Join(root, "tmp")) // left by a server that was killed
 	return &Store{db: db, Root: root, subs: map[chan domain.Event]struct{}{}, dirty: map[string]*time.Timer{}}, nil
 }
 
@@ -263,7 +265,8 @@ func (s *Store) writeSnapshot(projectID string) {
 	}
 	type epX struct {
 		domain.Episode
-		Scenes []sceneX `json:"scenes"`
+		Scenes  []sceneX        `json:"scenes"`
+		Exports []domain.Export `json:"exports"`
 	}
 	var out struct {
 		Project  domain.Project                  `json:"project"`
@@ -273,6 +276,8 @@ func (s *Store) writeSnapshot(projectID string) {
 		Episodes []epX                           `json:"episodes"`
 	}
 	out.Versions, out.Paths = map[string][]domain.ItemVersion{}, map[string]string{}
+	s.snap.Lock()
+	defer s.snap.Unlock()
 	err := s.Do(context.Background(), func(t *T) (err error) {
 		if out.Project, err = t.Project(projectID); err != nil {
 			return err
@@ -299,6 +304,9 @@ func (s *Store) writeSnapshot(projectID string) {
 		}
 		for _, e := range eps {
 			x := epX{Episode: e}
+			if x.Exports, err = t.Exports(e.ID); err != nil {
+				return err
+			}
 			scs, err := t.Scenes(e.ID)
 			if err != nil {
 				return err
@@ -323,7 +331,7 @@ func (s *Store) writeSnapshot(projectID string) {
 			}
 		}
 	}
-	if err != nil {
+	if err != nil && !errors.Is(err, domain.ErrNotFound) { // a deleted project has none
 		slog.Error("write project.json", "project", projectID, "err", err)
 	}
 }
