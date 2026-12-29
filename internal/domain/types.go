@@ -47,15 +47,16 @@ type AssetFile struct {
 }
 
 type ItemVersion struct {
-	ID          string      `json:"id"`
-	ItemID      string      `json:"item_id"`
-	Number      int         `json:"number"`
-	Status      string      `json:"status"` // draft | approved
-	Description string      `json:"description"`
-	Rules       []string    `json:"rules"`
-	Files       []AssetFile `json:"files"`
-	Note        string      `json:"note"`
-	CreatedAt   time.Time   `json:"created_at"`
+	ID          string          `json:"id"`
+	ItemID      string          `json:"item_id"`
+	Number      int             `json:"number"`
+	Status      string          `json:"status"` // draft | approved
+	Description string          `json:"description"`
+	Rules       []string        `json:"rules"`
+	Files       []AssetFile     `json:"files"`
+	Note        string          `json:"note"`
+	Set         json.RawMessage `json:"set"` // the 3D set of a place, see sets/schema.json
+	CreatedAt   time.Time       `json:"created_at"`
 }
 
 type LibraryItem struct {
@@ -100,6 +101,7 @@ type ShotSpec struct {
 	Dialogue  []DialogueLine `json:"dialogue"`
 	Sound     string         `json:"sound"`
 	DurationS float64        `json:"duration_s"`
+	Staging   *Staging       `json:"staging,omitempty"`
 }
 
 type ShotRef struct {
@@ -216,9 +218,10 @@ const (
 	CapAudio  = "audio"
 
 	CapMeasure = "measure"
+	CapSet     = "set"
 )
 
-var Capabilities = []string{CapText, CapVision, CapImage, CapVideo, CapAudio, CapMeasure}
+var Capabilities = []string{CapText, CapVision, CapImage, CapVideo, CapAudio, CapMeasure, CapSet}
 
 type Pool struct {
 	ID            string  `json:"id"`
@@ -231,7 +234,7 @@ type Pool struct {
 type Model struct {
 	ID           string         `json:"id"`
 	Name         string         `json:"name"`
-	Adapter      string         `json:"adapter"` // openai | comfyui | checks | fake
+	Adapter      string         `json:"adapter"` // openai | comfyui | checks | sets | fake
 	BaseURL      string         `json:"base_url"`
 	Model        string         `json:"model"`
 	Capabilities []string       `json:"capabilities"`
@@ -270,6 +273,8 @@ const (
 	RoleRuleChecker = "rule_checker"
 	RoleChecker     = "checker"
 	RoleRepair      = "repair"
+	RoleSetBuilder  = "set_builder"
+	RoleSetRenderer = "set_renderer"
 )
 
 type Agent struct {

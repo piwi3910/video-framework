@@ -102,7 +102,7 @@ func (t *T) SaveModel(m domain.Model) (domain.Model, error) {
 		return m, domain.Bad("A model needs a name.")
 	}
 	if len(m.Capabilities) == 0 {
-		return m, domain.Bad("Say what the model can do: text, vision, image, video, audio or measure.")
+		return m, domain.Bad("Say what the model can do: text, vision, image, video, audio, measure or set.")
 	}
 	for _, c := range m.Capabilities {
 		if !slices.Contains(domain.Capabilities, c) {
@@ -212,9 +212,13 @@ var AgentDefaults = map[string]domain.Agent{
 		Instructions: ""},
 	domain.RoleRepair: {Name: "Repair", Needs: domain.CapText, MaxAttempts: 2, Description: "Chooses the one change to make for the next take.",
 		Instructions: "A take was rejected. Choose the single change most likely to fix the most serious finding. Change exactly one field. State what should be visible and never what should be absent. If the wording is already clear, change only the seed."},
+	domain.RoleSetBuilder: {Name: "Set builder", Needs: domain.CapVision, MaxAttempts: 2, Description: "Turns the description and pictures of a place into a 3D set that shots can use again and again.",
+		Instructions: "You build film sets as data. Turn the description and the pictures of one place into a set. Use real sizes in metres: a worktop is 0.9 high, a table 0.75, a seat 0.45, a door 2.05, a normal room 2.4 to 2.8. The camera looks from the front wall (y = 0) to the back wall, so put what matters most on the back wall. Furniture against the back wall has y = depth minus half its own depth. Keep every object inside the room and off the others, and leave free floor to walk. Put things at the height they stand on, such as a sink at 0.9 on a worktop. Copy colours from the pictures. Include the landmarks that make the place recognisable, and don't make it symmetrical. Name everything in plain words. Give 3 to 6 marks on free floor or on seats, and 3 to 5 cameras: one wide, one medium of the main spot, one from the other side, and one that moves. A camera may stand outside the room behind the front wall. When a sun is needed, let it shine from outside through a window."},
+	domain.RoleSetRenderer: {Name: "Set renderer", Needs: domain.CapSet, MaxAttempts: 2, Description: "Renders 3D sets with Blender on the CPU. It takes no instructions. Without a model, places have no sets.",
+		Instructions: ""},
 }
 
-var AgentOrder = []string{domain.RoleWriter, domain.RoleCasting, domain.RoleRenderer, domain.RoleReviewer, domain.RoleRuleChecker, domain.RoleChecker, domain.RoleRepair}
+var AgentOrder = []string{domain.RoleWriter, domain.RoleCasting, domain.RoleRenderer, domain.RoleReviewer, domain.RoleRuleChecker, domain.RoleChecker, domain.RoleRepair, domain.RoleSetBuilder, domain.RoleSetRenderer}
 
 func (t *T) Agent(role string) (domain.Agent, error) {
 	a, ok := AgentDefaults[role]

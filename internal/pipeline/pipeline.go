@@ -41,6 +41,7 @@ func New(s *store.Store, q *queue.Queue) *Pipeline {
 		"review": p.review, "rules": p.rules, "check": p.check, "decide": p.decide, "repair": p.repair,
 	}
 	q.Handlers["export"] = p.export
+	q.Handlers["set_build"], q.Handlers["set_render"] = p.buildSet, p.renderSet
 	q.OnFailed = p.failed
 	return p
 }
@@ -89,6 +90,13 @@ func (p *Pipeline) startTake(t *store.T, s domain.Shot, k domain.Take, w When) (
 		return j.ID
 	}
 	a := add("prompt", "", "Build prompt")
+	staged, e := p.staged(t, proj, s, k.Spec)
+	if e != nil {
+		return nil, e
+	}
+	if staged {
+		a = add("set_render", domain.RoleSetRenderer, "Render the set", a)
+	}
 	b := add("render", domain.RoleRenderer, "Render", a)
 	c := add("review", domain.RoleReviewer, "Review", b)
 	d := add("rules", domain.RoleRuleChecker, "Check rules", b)
@@ -286,17 +294,8 @@ func (p *Pipeline) load(ctx context.Context, j domain.Job) (l loaded, err error)
 		if err != nil {
 			return err
 		}
-		for _, r := range s.Refs {
-			x := RefItem{}
-			if x.Item, err = t.Item(r.ItemID); err != nil {
-				return err
-			}
-			if x.Version, err = t.Version(r.VersionID); err != nil {
-				return err
-			}
-			l.refs = append(l.refs, x)
-		}
-		return nil
+		l.refs, err = refsOf(t, s)
+		return err
 	})
 	return
 }
@@ -393,7 +392,10 @@ func (p *Pipeline) render(ctx context.Context, r queue.Run) (res queue.Result, e
 	if q.Width, q.Height, err = store.FrameSize(l.project.Aspect); err != nil {
 		return
 	}
-	if q.Images, err = p.blobs(pr.Pictures); err != nil {
+	if q.Images, err = p.blobs(pr.Pictures[:len(pr.Pictures)-pr.setPictures()]); err != nil {
+		return
+	}
+	if err = p.addSet(ctx, r.Job, l.project, pr, &q); err != nil {
 		return
 	}
 	if q.Audio, err = p.blobs(pr.Voices); err != nil {
@@ -759,7 +761,11 @@ func (p *Pipeline) askForFix(ctx context.Context, l loaded) (Fix, error) {
 	if k.Change != "" {
 		fmt.Fprintf(&q, "\nThe previous change, which was not enough: %s\n", k.Change)
 	}
-	return chat[Fix](ctx, l, adapter.ChatRequest{User: q.String(), Schema: obj(map[string]any{"field": enum("action", "framing", "camera", "sound", "seed"), "value": typ("string"), "why": typ("string")})})
+	fields := []string{"action", "framing", "camera", "sound", "seed"}
+	if stage(k.Spec, l.refs) != nil { // the set decides where the camera is
+		fields = []string{"action", "sound", "seed"}
+	}
+	return chat[Fix](ctx, l, adapter.ChatRequest{User: q.String(), Schema: obj(map[string]any{"field": enum(fields...), "value": typ("string"), "why": typ("string")})})
 }
 
 // --- Library and story steps

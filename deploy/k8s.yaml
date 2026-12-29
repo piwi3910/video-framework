@@ -112,3 +112,39 @@ spec:
   podSelector: {matchLabels: {app: checks}}
   policyTypes: [Ingress]
   ingress: [{from: [{podSelector: {matchLabels: {app: studio}}}], ports: [{port: 8090}]}]
+---
+# Renders the sets of places with Blender. No GPU.
+apiVersion: v1
+kind: Service
+metadata: {name: sets, namespace: studio}
+spec: {selector: {app: sets}, ports: [{port: 8091}]}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: sets, namespace: studio}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: sets}}
+  template:
+    metadata: {labels: {app: sets}}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      containers:
+      - name: sets
+        image: python:3.13-trixie
+        command: [bash, /studio/deploy/sets.sh]
+        ports: [{containerPort: 8091}]
+        readinessProbe: {httpGet: {path: /health, port: 8091}, periodSeconds: 10}
+        resources: {requests: {cpu: "1", memory: 1Gi}, limits: {cpu: "16", memory: 8Gi}}
+        volumeMounts: [{name: studio, mountPath: /studio}]
+      volumes: [{name: studio, hostPath: {path: /data/studio, type: Directory}}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: sets-only-from-studio, namespace: studio}
+spec:
+  podSelector: {matchLabels: {app: sets}}
+  policyTypes: [Ingress]
+  ingress: [{from: [{podSelector: {matchLabels: {app: studio}}}], ports: [{port: 8091}]}]

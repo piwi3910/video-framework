@@ -28,6 +28,7 @@ type Prompt struct {
 	Voices   []domain.AssetFile `json:"voices"`
 	LeftOut  []string           `json:"left_out"`
 	Warnings []domain.Finding   `json:"-"`
+	Layout   string             `json:"layout,omitempty"` // still or clip: what the set guides the render with
 }
 
 var kindRank = map[string]int{domain.KindCharacter: 0, domain.KindOutfit: 1, domain.KindPlace: 2, domain.KindJewellery: 3, domain.KindProp: 4, domain.KindStyle: 5}
@@ -63,6 +64,16 @@ func BuildPrompt(p domain.Project, spec domain.ShotSpec, refs []RefItem) (out Pr
 	}
 	slices.SortStableFunc(visual, func(a, b RefItem) int { return kindRank[a.Item.Kind] - kindRank[b.Item.Kind] })
 
+	st := stage(spec, refs)
+	slots := maxPictures
+	if st != nil {
+		out.Layout = "clip"
+		if !spec.Staging.Motion {
+			out.Layout = "still"
+			slots--
+		}
+	}
+
 	// Hand out the picture slots in rounds, so every item gets one before any gets two.
 	pics := make([][]domain.AssetFile, len(visual))
 	left := make([][]domain.AssetFile, len(visual))
@@ -77,7 +88,7 @@ func BuildPrompt(p domain.Project, spec domain.ShotSpec, refs []RefItem) (out Pr
 	for used, more := 0, true; more; {
 		more = false
 		for i := range left {
-			if len(left[i]) > 0 && used < maxPictures {
+			if len(left[i]) > 0 && used < slots {
 				pics[i], left[i] = append(pics[i], left[i][0]), left[i][1:]
 				used++
 				more = true
@@ -166,6 +177,16 @@ func BuildPrompt(p domain.Project, spec domain.ShotSpec, refs []RefItem) (out Pr
 		}
 	}
 
+	layout := ""
+	if st != nil {
+		var def, how string
+		if out.Layout == "still" {
+			out.Pictures = append(out.Pictures, domain.AssetFile{Role: "set", Name: "set"}) // rendered later, always last
+		}
+		def, how, layout = layoutText(spec.Staging, len(out.Pictures), subject[st.Item.ID], subject)
+		defs, keep = append(defs, def), append(keep, how)
+	}
+
 	// Voices: a voice item under the character, or a sound file on the character itself.
 	voice := map[string]int{}
 	speakers := []string{}
@@ -206,6 +227,9 @@ func BuildPrompt(p domain.Project, spec domain.ShotSpec, refs []RefItem) (out Pr
 	if spec.Camera != "" {
 		d.WriteString(" " + sentence(spec.Camera))
 	}
+	if layout != "" {
+		d.WriteString(" " + layout)
+	}
 	if style != "" {
 		d.WriteString(" " + sentence(style))
 	}
@@ -225,8 +249,11 @@ func BuildPrompt(p domain.Project, spec domain.ShotSpec, refs []RefItem) (out Pr
 		d.WriteString(" Then the lips close and all movement holds still for one second.")
 	}
 	kind := "text generation"
-	if len(out.Pictures) > 0 {
+	if len(out.Pictures) > 0 || out.Layout == "clip" {
 		kind = "reference generation"
+	}
+	if out.Layout == "clip" {
+		kind += " + video reference"
 	}
 	if len(out.Voices) > 0 {
 		kind += " + audio reference"
@@ -264,7 +291,7 @@ func BuildPrompt(p domain.Project, spec domain.ShotSpec, refs []RefItem) (out Pr
 		check(r.Item.Name, r.Version.Description)
 	}
 	if len(out.LeftOut) > 0 {
-		out.Warnings = append(out.Warnings, domain.Finding{Code: "P-REFS", Severity: domain.SeverityWarn, Source: "prompt", Detail: fmt.Sprintf("The model takes %d pictures, so these were left out: %s.", maxPictures, strings.Join(out.LeftOut, "; "))})
+		out.Warnings = append(out.Warnings, domain.Finding{Code: "P-REFS", Severity: domain.SeverityWarn, Source: "prompt", Detail: fmt.Sprintf("The model takes %d pictures, so these were left out: %s.", slots, strings.Join(out.LeftOut, "; "))})
 	}
 	return out, nil
 }

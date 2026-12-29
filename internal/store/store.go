@@ -49,6 +49,7 @@ CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, v TEXT NOT NULL);
 var migrations = []string{
 	`SELECT 1`, // version 1 is the schema above
 	`ALTER TABLE models ADD COLUMN replicas TEXT NOT NULL DEFAULT '[]'`,
+	`ALTER TABLE versions ADD COLUMN set_code TEXT`,
 }
 
 func migrate(db *sql.DB) error {

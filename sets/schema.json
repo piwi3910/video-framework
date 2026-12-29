@@ -1,0 +1,122 @@
+{
+ "type": "object", "additionalProperties": false,
+ "required": ["room", "openings", "objects", "lights", "marks", "cameras"],
+ "properties": {
+  "room": {
+   "type": "object", "additionalProperties": false,
+   "description": "Metres. x runs from the left wall (0) to the right wall (width). y runs from the front wall (0) to the back wall (depth). z is up from the floor.",
+   "required": ["width", "depth", "height", "wall_color", "floor_color", "ceiling_color"],
+   "properties": {
+    "width": {"type": "number", "minimum": 1, "maximum": 40},
+    "depth": {"type": "number", "minimum": 1, "maximum": 40},
+    "height": {"type": "number", "minimum": 1.8, "maximum": 15},
+    "wall_color": {"$ref": "#/$defs/color"},
+    "floor_color": {"$ref": "#/$defs/color"},
+    "ceiling_color": {"$ref": "#/$defs/color"},
+    "walls": {"type": "array", "maxItems": 4, "description": "The walls that exist. Leave it out for a normal room, or send an empty list outdoors.", "items": {"$ref": "#/$defs/wall"}},
+    "ceiling": {"type": "boolean", "description": "false outdoors"}
+   }
+  },
+  "openings": {
+   "type": "array", "maxItems": 12,
+   "items": {
+    "type": "object", "additionalProperties": false,
+    "required": ["name", "kind", "wall", "center", "bottom", "width", "height"],
+    "properties": {
+     "name": {"$ref": "#/$defs/name"},
+     "kind": {"type": "string", "enum": ["window", "sash_window", "door", "opening"]},
+     "wall": {"$ref": "#/$defs/wall"},
+     "center": {"type": "number", "minimum": 0, "maximum": 40, "description": "Middle of the opening: its x on the back and front walls, its y on the left and right walls"},
+     "bottom": {"type": "number", "minimum": 0, "maximum": 15, "description": "Height of the lower edge, 0 for a door"},
+     "width": {"type": "number", "minimum": 0.1, "maximum": 20},
+     "height": {"type": "number", "minimum": 0.1, "maximum": 15},
+     "color": {"$ref": "#/$defs/color"}
+    }
+   }
+  },
+  "objects": {
+   "type": "array", "maxItems": 60,
+   "items": {
+    "type": "object", "additionalProperties": false,
+    "required": ["name", "shape", "at", "size", "color"],
+    "properties": {
+     "name": {"$ref": "#/$defs/name"},
+     "shape": {"type": "string", "enum": ["box", "cylinder", "sphere", "bowl", "counter", "cupboard", "sink", "table", "chair", "shelf", "bed", "sofa", "lamp"]},
+     "at": {"$ref": "#/$defs/point", "description": "Middle of the underside"},
+     "size": {"$ref": "#/$defs/size"},
+     "turn": {"type": "number", "minimum": -360, "maximum": 360, "description": "Degrees anticlockwise from above. At 0 the front faces the front wall (y = 0), at 90 the right wall, at 180 the back wall, at 270 the left wall."},
+     "color": {"$ref": "#/$defs/color"},
+     "accent": {"$ref": "#/$defs/color", "description": "Second colour: worktop, tap, mattress, cushions, lampshade, handles"},
+     "parts": {
+      "type": "array", "maxItems": 8, "description": "Extra shapes that move with the object",
+      "items": {
+       "type": "object", "additionalProperties": false,
+       "required": ["shape", "at", "size", "color"],
+       "properties": {
+        "shape": {"type": "string", "enum": ["box", "cylinder", "sphere", "bowl"]},
+        "at": {"$ref": "#/$defs/point", "description": "Measured from the object's own middle and underside"},
+        "size": {"$ref": "#/$defs/size"},
+        "color": {"$ref": "#/$defs/color"}
+       }
+      }
+     }
+    }
+   }
+  },
+  "lights": {
+   "type": "array", "maxItems": 8,
+   "items": {
+    "type": "object", "additionalProperties": false,
+    "required": ["name", "kind", "at", "color", "strength"],
+    "properties": {
+     "name": {"$ref": "#/$defs/name"},
+     "kind": {"type": "string", "enum": ["sun", "lamp"]},
+     "at": {"$ref": "#/$defs/point", "description": "For the sun, a point outside a window that it shines from"},
+     "look_at": {"$ref": "#/$defs/point", "description": "Only for the sun: a point in the room that it shines on"},
+     "color": {"$ref": "#/$defs/color"},
+     "strength": {"type": "number", "minimum": 0, "maximum": 5, "description": "1 is normal"}
+    }
+   }
+  },
+  "marks": {
+   "type": "array", "minItems": 1, "maxItems": 20, "description": "Places where an actor can stand or sit",
+   "items": {
+    "type": "object", "additionalProperties": false,
+    "required": ["name", "at", "look_at", "pose"],
+    "properties": {
+     "name": {"$ref": "#/$defs/name"},
+     "at": {"$ref": "#/$defs/floor"},
+     "look_at": {"$ref": "#/$defs/floor", "description": "A point on the floor that the actor faces"},
+     "pose": {"type": "string", "enum": ["stand", "sit"]},
+     "seat": {"type": "number", "minimum": 0.1, "maximum": 1.2, "description": "Height of the seat for sit, 0.45 for a chair"}
+    }
+   }
+  },
+  "cameras": {
+   "type": "array", "minItems": 1, "maxItems": 12,
+   "items": {
+    "type": "object", "additionalProperties": false,
+    "required": ["name", "at", "look_at", "lens"],
+    "properties": {
+     "name": {"$ref": "#/$defs/name"},
+     "at": {"$ref": "#/$defs/point"},
+     "look_at": {"$ref": "#/$defs/point"},
+     "lens": {"type": "number", "minimum": 12, "maximum": 200, "description": "Millimetres: 24 is wide, 35 is normal, 85 is a close-up"},
+     "move": {
+      "type": "object", "additionalProperties": false, "required": ["at", "look_at"],
+      "description": "Where a moving camera ends",
+      "properties": {"at": {"$ref": "#/$defs/point"}, "look_at": {"$ref": "#/$defs/point"}}
+     }
+    }
+   }
+  }
+ },
+ "$defs": {
+  "name": {"type": "string", "minLength": 1, "maxLength": 60},
+  "color": {"type": "string", "pattern": "^#[0-9a-fA-F]{6}$"},
+  "wall": {"type": "string", "enum": ["back", "front", "left", "right"]},
+  "point": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "number", "minimum": -40, "maximum": 80}},
+  "floor": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number", "minimum": -40, "maximum": 80}},
+  "size": {"type": "array", "minItems": 3, "maxItems": 3, "description": "Width, depth, height", "items": {"type": "number", "minimum": 0.005, "maximum": 40}}
+ }
+}

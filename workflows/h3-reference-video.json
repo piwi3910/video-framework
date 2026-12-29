@@ -35,6 +35,17 @@
    "loader": "LoadAudio",
    "loader_input": "audio",
    "max": 3
+  },
+  "videos": {
+   "node": "7",
+   "input": "ref_videos.ref_video_%d",
+   "loader": "LoadVideo",
+   "loader_input": "file",
+   "via": {
+    "class_type": "GetVideoComponents",
+    "input": "video"
+   },
+   "max": 3
   }
  },
  "graph": {

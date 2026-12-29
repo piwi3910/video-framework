@@ -83,6 +83,8 @@ func (f Fake) Chat(ctx context.Context, m domain.Model, r ChatRequest) (json.Raw
 			c = append(c, map[string]any{"rule": n, "seen": "it is as described", "answer": "yes"})
 		}
 		out = map[string]any{"checks": c}
+	case domain.RoleSetBuilder:
+		return json.RawMessage(practiceSet), nil
 	case domain.RoleRepair:
 		out = map[string]any{"field": "framing", "value": "Close-up at eye level, hands resting on the table", "why": "Keeps both hands still and in view."}
 	default:

@@ -33,6 +33,13 @@ type listBinding struct {
 	Loader   string `json:"loader"`
 	LoaderIn string `json:"loader_input"`
 	Max      int    `json:"max"`
+	Via      *via   `json:"via"`
+}
+
+// via is a node between the loader and the input, such as the one that takes a video apart into frames.
+type via struct {
+	Class string `json:"class_type"`
+	Input string `json:"input"`
 }
 
 type workflow struct {
@@ -51,8 +58,8 @@ func loadWorkflow(name string) (w workflow, err error) {
 	return w, json.Unmarshal(b, &w)
 }
 
-// build fills the workflow in. files holds the server-side names of the uploaded references.
-func (w workflow) build(r MediaRequest, images, audio []string, prefix string) (map[string]node, error) {
+// build fills the workflow in. refs holds the server-side names of the uploaded references.
+func (w workflow) build(r MediaRequest, refs map[string][]string, prefix string) (map[string]node, error) {
 	vals := map[string]any{"prompt": r.Prompt, "width": r.Width, "height": r.Height, "frames": r.Frames, "seed": r.Seed, "prefix": prefix}
 	for name, places := range w.Set {
 		v, ok := vals[name]
@@ -68,7 +75,7 @@ func (w workflow) build(r MediaRequest, images, audio []string, prefix string) (
 			n.Inputs[in] = v
 		}
 	}
-	for list, files := range map[string][]string{"images": images, "audio": audio} {
+	for list, files := range refs {
 		b, ok := w.Lists[list]
 		if !ok {
 			if len(files) > 0 {
@@ -82,6 +89,10 @@ func (w workflow) build(r MediaRequest, images, audio []string, prefix string) (
 		for i, f := range files {
 			id := fmt.Sprintf("%s_%d", list, i)
 			w.Graph[id] = node{Class: b.Loader, Inputs: map[string]any{b.LoaderIn: f}}
+			if b.Via != nil {
+				w.Graph[id+"_via"] = node{Class: b.Via.Class, Inputs: map[string]any{b.Via.Input: []any{id, 0}}}
+				id += "_via"
+			}
 			w.Graph[b.Node].Inputs[fmt.Sprintf(b.Input, i)] = []any{id, 0}
 		}
 	}
@@ -148,7 +159,7 @@ func defaultOf(raw any) (any, bool) {
 }
 
 func (ComfyUI) upload(ctx context.Context, m domain.Model, b Blob) (string, error) {
-	ext := map[string]string{"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp", "audio/wav": ".wav", "audio/flac": ".flac", "audio/mpeg": ".mp3"}[b.Mime]
+	ext := map[string]string{"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp", "audio/wav": ".wav", "audio/flac": ".flac", "audio/mpeg": ".mp3", "video/mp4": ".mp4"}[b.Mime]
 	if ext == "" {
 		return "", queue.Permanent{Err: fmt.Errorf("can't send a %s file as a reference", b.Mime)}
 	}
@@ -200,17 +211,17 @@ func (c ComfyUI) Media(ctx context.Context, m domain.Model, r MediaRequest, resu
 		id = resume
 	}
 	if id == "" {
-		var names [2][]string
-		for i, l := range [][]Blob{r.Images, r.Audio} {
+		names := map[string][]string{}
+		for list, l := range map[string][]Blob{"images": r.Images, "audio": r.Audio, "videos": r.Videos} {
 			for _, b := range l {
 				n, err := c.upload(ctx, m, b)
 				if err != nil {
 					return Blob{}, err
 				}
-				names[i] = append(names[i], n)
+				names[list] = append(names[list], n)
 			}
 		}
-		g, err := w.build(r, names[0], names[1], "studio/"+time.Now().UTC().Format("20060102-150405"))
+		g, err := w.build(r, names, "studio/"+time.Now().UTC().Format("20060102-150405"))
 		if err != nil {
 			return Blob{}, queue.Permanent{Err: err}
 		}
