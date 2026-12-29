@@ -198,7 +198,7 @@ func TestChatChangesOneSpokenLine(t *testing.T) {
 	if len(cs) != 1 || cs[0].Before != "I'm leaving." || cs[0].After != "Don't follow me." || len(cs[0].Lines) != 2 || cs[0].Lines[0].Manner != "Flat" || cs[0].Lines[1].Line != "Don't follow me." || len(cs[0].ItemIDs) != 1 {
 		t.Errorf("changes: %+v", cs)
 	}
-	if len(already) != 1 || s.Spec.Dialogue[1].Line != "I'm leaving." {
+	if len(already) != 0 || s.Spec.Dialogue[1].Line != "I'm leaving." {
 		t.Errorf("already: %v, shot: %v", already, s.Spec.Dialogue)
 	}
 }

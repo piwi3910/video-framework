@@ -375,7 +375,7 @@ func specText(s domain.ShotSpec, names map[string]string) string {
 }
 
 // changes turns the model's labels into real things, and drops what doesn't exist or changes nothing.
-// The second result names what the model wanted to change into what it already is.
+// The second result names library items that already are what the model wanted.
 func (d *desk) changes(x said, instructions string) ([]domain.Change, []string) {
 	out, already := []domain.Change{}, []string{}
 	seen := map[string]bool{}
@@ -506,7 +506,7 @@ func (d *desk) changes(x said, instructions string) ([]domain.Change, []string) 
 			continue
 		}
 		if n.After == n.Before {
-			if !slices.Contains(already, n.Label) {
+			if n.ItemID != "" && !slices.Contains(already, n.Label) {
 				already = append(already, n.Label)
 			}
 			continue
