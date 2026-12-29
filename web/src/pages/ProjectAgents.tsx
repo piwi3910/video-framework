@@ -29,7 +29,7 @@ function OverrideCard({ projectId, agent, override, models }: { projectId: ID; a
     >
       <UnsavedGuard dirty={dirty} />
       <ModelPicker needs={agent.needs} models={models} value={value.model_id} emptyLabel={`Studio setting (${studioModel})`} onChange={(model_id) => draft.set({ model_id })} />
-      {agent.needs !== 'measure' && (
+      {agent.needs !== 'measure' && agent.needs !== 'set' && (
         <>
           <Switch label="Own instructions" hint="Replaces the studio instructions in this project" checked={own} onChange={(e) => draft.set({ instructions: e.target.checked ? agent.instructions : null })} />
           {own ? <Textarea label="Instructions" rows={7} mono value={value.instructions ?? ''} onChange={(e) => draft.set({ instructions: e.target.value })} />

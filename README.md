@@ -27,6 +27,7 @@ Under **Agents and models**:
 | Renderer | `comfyui`, model `h3-reference-video` | MiniMax H3, Radeon AI PRO R9700 |
 | Casting | `comfyui`, model `h3-image` | MiniMax H3 Image, same card |
 | Checker | `checks`, the service in `checks/` | CPU, about 5 s for a 5 s take on 2 cores |
+| Set renderer | `sets`, the service in `sets/` | Blender 5.3.1 on 2 CPU cores: about 25 s for a full still, 30 s for a 5 s clip |
 | Writer, Reviewer, Rule checker, Repair | `openai`, any vLLM server; vision for the two checkers | Qwen3.6-35B |
 
 The base URL of an `openai` model includes `/v1`. To switch off a Qwen model's thinking, set its options to `{"request": {"chat_template_kwargs": {"enable_thinking": false}}}`.
@@ -41,6 +42,19 @@ docker run -d --name studio-checks --restart unless-stopped -p 127.0.0.1:8090:80
 ```
 
 Then add a model with the adapter `checks`, the address `http://127.0.0.1:8090` and the capability Measure, and point the Checker to it. Until you do, takes are reviewed but not measured. The service has no login, so keep its port private.
+
+### Give places a 3D set
+
+A set is a simple 3D copy of a place, stored as data with the place in the library. Every shot that uses it gets the same room, furniture and camera positions. The set builder writes it from the description and pictures of the place, and Blender renders it on the CPU, without a screen or a GPU.
+
+```sh
+docker build -t studio-sets sets
+docker run -d --name studio-sets --restart unless-stopped -p 127.0.0.1:8091:8091 studio-sets
+```
+
+Then add a model with the adapter `sets`, the address `http://127.0.0.1:8091` and the capability Set, and point the Set renderer to it. Point the Set builder to a vision model. The service has no login, so keep its port private.
+
+On the page of a place, choose **Build set** and approve the version. In a shot that uses the place, choose a camera and where people stand under **Staging**. [`sets/examples/kitchen.json`](sets/examples/kitchen.json) shows the format.
 
 Another ComfyUI model needs only a new file in `workflows/`.
 
@@ -59,6 +73,7 @@ Deleted projects, episodes, shots and items leave their files in `data/trash`. E
 | `internal/queue`, `internal/store/jobs.go` | running jobs, and choosing the next one |
 | `internal/adapter` | model servers |
 | `checks` | Python service that measures faces, words, voices, freezes, black frames and cuts |
+| `sets` | Python service that builds sets in Blender and renders stills, depth and clips |
 | `internal/store` | database, library versions, project folders |
 | `internal/api` | HTTP API |
 | `web` | React GUI |
@@ -78,4 +93,12 @@ The checks service has its own tests. Without the two variables they skip the mo
 cd checks
 pip install -r requirements-dev.txt
 CHECKS_MODELS=models CHECKS_MEDIA=/path/to/example/takes pytest
+```
+
+So does the sets service. They render for real, in about 15 s.
+
+```sh
+cd sets
+pip install -r requirements-dev.txt
+pytest
 ```

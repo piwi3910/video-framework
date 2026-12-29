@@ -102,6 +102,11 @@ export const api = {
   approveItem: (id: T.ID) => post<T.LibraryItem>(`/items/${id}/approve`),
   generatePicture: (id: T.ID, body: { role: T.FileRole; prompt?: string } & RunOptions) => post<T.Job>(`/items/${id}/generate`, body),
 
+  buildSet: (id: T.ID, body: { note?: string } & RunOptions) => post<T.Job>(`/items/${id}/set/build`, body),
+  saveSet: (id: T.ID, set: T.SetCode | null) => put<T.LibraryItem>(`/items/${id}/set`, { set }),
+  previewSet: (id: T.ID, version_id: T.ID, camera: string) => post<T.AssetFile>(`/items/${id}/set/preview`, { version_id, camera }),
+  previewStaging: (shotId: T.ID, staging: T.Staging) => post<T.AssetFile>(`/shots/${shotId}/staging/preview`, { staging }),
+
   episodes: (projectId: T.ID) => get<T.Episode[]>(`/projects/${projectId}/episodes`),
   createEpisode: (projectId: T.ID, body: { title: string; synopsis?: string }) => post<T.Episode>(`/projects/${projectId}/episodes`, body),
   updateEpisode: (id: T.ID, body: { title?: string; synopsis?: string }) => patch<T.Episode>(`/episodes/${id}`, body),
