@@ -3,3 +3,6 @@ web/dist/
 /data/
 /studio
 *.db*
+checks/models/
+__pycache__/
+.pytest_cache/
