@@ -290,8 +290,15 @@ func (d *desk) schema() json.RawMessage {
 	ops := []any{}
 	if len(d.shots) > 0 {
 		shot := field{"shot", enum(keysOf(d.shots)...)}
+		what, most := []string{"title", "action", "framing", "camera", "sound"}, 0
+		for _, x := range d.shots {
+			most = max(most, len(x.Spec.Dialogue))
+		}
+		for i := range most {
+			what = append(what, fmt.Sprintf("line %d", i+1))
+		}
 		ops = append(ops,
-			op("edit_shot", shot, field{"field", enum("title", "action", "framing", "camera", "sound")}, field{"value", s}),
+			op("edit_shot", shot, field{"field", enum(what...)}, field{"value", s}),
 			op("lines", shot, field{"lines", arr(line)}),
 			op("duration", shot, field{"seconds", num}),
 			op("items", shot, field{"items", arr(item)}),
@@ -321,8 +328,8 @@ func (d *desk) schema() json.RawMessage {
 }
 
 const chatGuide = `Changes you can propose. The user sees each one and decides.
-- edit_shot: replace one field of an existing shot with its complete new text. Keep what the comment is not about. Never add a shot to change one.
-- duration, lines, items, move_shot, add_shot, remove_shot: for shots. "lines" replaces all lines of the shot. A shot number is scene.shot.
+- edit_shot: replace one field of an existing shot with its complete new text. "line 1" is the first spoken line of the shot: give only the words that are said. Keep what the comment is not about. Never add a shot to change one.
+- duration, lines, items, move_shot, add_shot, remove_shot: for shots. "lines" replaces all spoken lines of the shot, to add or remove one. A shot number is scene.shot.
 - new_take: make the shot again: storyboard is a still in seconds, draft a small quick clip, final the full render.
 - describe, rules, picture: for a library item. "picture" makes a new reference picture and "value" says what must be different.
 - library: a new description for a library item. Use it when the fault is in the item itself, because a shot copies how its items look: a coat that is too long, a prop that is missing a detail. Changing the framing only hides such a fault.
@@ -368,8 +375,9 @@ func specText(s domain.ShotSpec, names map[string]string) string {
 }
 
 // changes turns the model's labels into real things, and drops what doesn't exist or changes nothing.
-func (d *desk) changes(x said, instructions string) []domain.Change {
-	out := []domain.Change{}
+// The second result names what the model wanted to change into what it already is.
+func (d *desk) changes(x said, instructions string) ([]domain.Change, []string) {
+	out, already := []domain.Change{}, []string{}
 	seen := map[string]bool{}
 	for _, c := range x.Changes {
 		s, shot := d.shots[c.Shot]
@@ -393,6 +401,18 @@ func (d *desk) changes(x said, instructions string) []domain.Change {
 		switch c.Op {
 		case "edit_shot":
 			old := map[string]string{"title": s.Title, "action": s.Spec.Action, "framing": s.Spec.Framing, "camera": s.Spec.Camera, "sound": s.Spec.Sound}
+			var at int
+			if _, err := fmt.Sscanf(c.Field, "line %d", &at); err == nil {
+				if at < 1 || at > len(s.Spec.Dialogue) {
+					continue
+				}
+				n.Op, n.Lines = "lines", slices.Clone(s.Spec.Dialogue)
+				for _, r := range s.Refs {
+					n.ItemIDs = append(n.ItemIDs, r.ItemID)
+				}
+				old[c.Field], n.Lines[at-1].Line = n.Lines[at-1].Line, strings.Trim(n.Value, `"`)
+				n.Value = n.Lines[at-1].Line
+			}
 			n.Label, n.Before, n.After = name+": "+c.Field, old[c.Field], n.Value
 		case "duration":
 			n.Value = fmt.Sprint(c.Seconds)
@@ -482,7 +502,13 @@ func (d *desk) changes(x said, instructions string) []domain.Change {
 		default:
 			continue
 		}
-		if strings.TrimSpace(n.After) == "" || n.After == n.Before {
+		if strings.TrimSpace(n.After) == "" {
+			continue
+		}
+		if n.After == n.Before {
+			if !slices.Contains(already, n.Label) {
+				already = append(already, n.Label)
+			}
 			continue
 		}
 		if key := n.Op + n.Label + n.After; !seen[key] {
@@ -490,7 +516,7 @@ func (d *desk) changes(x said, instructions string) []domain.Change {
 			out = append(out, n)
 		}
 	}
-	return out
+	return out, already
 }
 
 func (p *Pipeline) chat(ctx context.Context, r queue.Run) (res queue.Result, err error) {
@@ -604,7 +630,10 @@ func (p *Pipeline) chat(ctx context.Context, r queue.Run) (res queue.Result, err
 		}
 		x.Changes = append(x.Changes, more.Changes...)
 	}
-	cs := d.changes(x, self.Instructions)
+	cs, already := d.changes(x, self.Instructions)
+	if len(already) > 0 {
+		x.Reply = strings.TrimSpace(x.Reply) + "\n\nThis already says so: " + strings.Join(already, "; ") + ". If the picture shows something else, the reference pictures are the reason. Make a new one on the item's page."
+	}
 	return queue.Result{Output: x, Apply: func(t *store.T) error {
 		m, err := t.Message(in.AnswerID)
 		if errors.Is(err, domain.ErrNotFound) {
