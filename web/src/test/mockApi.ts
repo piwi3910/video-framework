@@ -57,13 +57,13 @@ export function createMockDb() {
   const ref = (item_id: string, item_name: string, kind: ItemKind, version_number: number, outdated = false) => ({ item_id, version_id: `${item_id}_v${version_number}`, item_name, kind, version_number, outdated });
   const takes: Take[] = [
     {
-      quality: 'final', voice: null, id: 't2', shot_id: 's1', number: 2, status: 'rejected', prompt: 'Medium close-up. A woman of 62 with short silver hair opens a letter by the window.', seed: 41, change: 'Named the coat colour first in the prompt', media: picture('take2', 'other', 'take-2.png'), created_at: at(20),
+      quality: 'final', voice: null, sound: null, upscaled: null, id: 't2', shot_id: 's1', number: 2, status: 'rejected', prompt: 'Medium close-up. A woman of 62 with short silver hair opens a letter by the window.', seed: 41, change: 'Named the coat colour first in the prompt', media: picture('take2', 'other', 'take-2.png'), created_at: at(20),
       findings: [
         { code: 'camera_static', severity: 'warn', detail: 'The camera hardly moves. The shot asks for a slow push in.', source: 'reviewer' },
         { code: 'outfit_colour', severity: 'fail', detail: 'The coat is blue. The library says it is red.', source: 'rule_checker' },
       ],
     },
-    { quality: 'final', voice: null, id: 't1', shot_id: 's1', number: 1, status: 'rejected', prompt: 'A woman opens a letter.', seed: 40, change: '', media: picture('take1', 'other', 'take-1.png'), created_at: at(5), findings: [{ code: 'hand_count', severity: 'fail', detail: 'Three hands are visible.', source: 'reviewer' }] },
+    { quality: 'final', voice: null, sound: null, upscaled: null, id: 't1', shot_id: 's1', number: 1, status: 'rejected', prompt: 'A woman opens a letter.', seed: 40, change: '', media: picture('take1', 'other', 'take-1.png'), created_at: at(5), findings: [{ code: 'hand_count', severity: 'fail', detail: 'Three hands are visible.', source: 'reviewer' }] },
   ];
   const shots: Shot[] = [
     {

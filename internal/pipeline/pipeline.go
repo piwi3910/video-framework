@@ -3,6 +3,7 @@ package pipeline
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -39,7 +40,7 @@ func New(s *store.Store, q *queue.Queue) *Pipeline {
 	q.Handlers = map[string]queue.Handler{
 		"write": p.write, "reference": p.reference, "prompt": p.prompt, "render": p.render,
 		"review": p.review, "rules": p.rules, "check": p.check, "decide": p.decide, "repair": p.repair,
-		"chat": p.chat, "voice": p.speech,
+		"chat": p.chat, "voice": p.speech, "sound": p.sound, "upscale": p.upscale,
 	}
 	q.Handlers["export"] = p.export
 	q.Handlers["set_build"], q.Handlers["set_render"] = p.buildSet, p.renderSet
@@ -146,6 +147,7 @@ func (p *Pipeline) startTake(t *store.T, s domain.Shot, k domain.Take, w When) (
 	case domain.QualityDraft:
 		who, what = domain.RoleDrafter, "Draft"
 	}
+	silent := true // or its lines are recorded: then nothing but the room is missing
 	if len(k.Spec.Dialogue) > 0 && k.Quality != domain.QualityStoryboard {
 		v, e := t.AgentFor(proj.ID, domain.RoleVoice)
 		if e != nil {
@@ -157,6 +159,17 @@ func (p *Pipeline) startTake(t *store.T, s domain.Shot, k domain.Take, w When) (
 		}
 		if v.ModelID != nil && sampled {
 			a = add("voice", domain.RoleVoice, "Speak", a)
+		} else {
+			silent = false
+		}
+	}
+	if k.Quality == domain.QualityFinal && silent {
+		snd, e := t.AgentFor(proj.ID, domain.RoleSound)
+		if e != nil {
+			return nil, e
+		}
+		if snd.ModelID != nil {
+			a = add("sound", domain.RoleSound, "Make sound", a)
 		}
 	}
 	staged, e := p.staged(t, proj, s, k.Spec)
@@ -253,6 +266,9 @@ func (p *Pipeline) Approve(t *store.T, takeID string) (domain.Shot, error) {
 	if err := t.SetShotStatus(s.ID, domain.ShotApproved, &k.ID); err != nil {
 		return s, err
 	}
+	if err := p.enqueueUpscale(t, s, k); err != nil {
+		return s, err
+	}
 	return t.Shot(s.ID)
 }
 
@@ -279,6 +295,8 @@ func (p *Pipeline) failed(t *store.T, j domain.Job) error {
 		return exportChanged(t, j)
 	case "chat":
 		return chatFailed(t, j)
+	case "upscale": // the take is as good as it was
+		return nil
 	}
 	if j.TakeID == nil || j.ShotID == nil {
 		return nil
@@ -322,7 +340,7 @@ func (p *Pipeline) Resumed(t *store.T, j domain.Job) error {
 		m.State, m.Error = domain.MessageThinking, ""
 		return t.SaveMessage(m)
 	}
-	if j.TakeID == nil || j.ShotID == nil {
+	if j.TakeID == nil || j.ShotID == nil || j.Type == "upscale" {
 		return nil
 	}
 	s, err := t.Shot(*j.ShotID)
@@ -504,8 +522,8 @@ func (p *Pipeline) render(ctx context.Context, r queue.Run) (res queue.Result, e
 	if q.Audio, err = p.blobs(pr.Voices); err != nil {
 		return
 	}
-	if l.take.Voice != nil && q.Kind == "video" {
-		if err = p.follow(&q, *l.take.Voice); err != nil {
+	if track := cmp.Or(l.take.Sound, l.take.Voice); track != nil && q.Kind == "video" {
+		if err = p.follow(&q, *track); err != nil {
 			return
 		}
 	}

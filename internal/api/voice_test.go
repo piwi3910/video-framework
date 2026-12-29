@@ -91,3 +91,22 @@ func read(t *testing.T, path string) []byte {
 	}
 	return b
 }
+
+func TestAQuietFinalTakeGetsRoomSound(t *testing.T) {
+	e := start(t, t.TempDir())
+	shot := e.newShot(e.story().scene.ID, "Quiet")
+	do[any](e, "POST", "/shots/"+shot.ID+"/run", M{"quality": "final"}, 201)
+	eventually(t, "the take is there", func() bool {
+		k := do[domain.Shot](e, "GET", "/shots/"+shot.ID, nil, 200).LatestTake
+		return k != nil && k.Media != nil
+	})
+	k := do[domain.Shot](e, "GET", "/shots/"+shot.ID, nil, 200).LatestTake
+	if k.Sound == nil {
+		t.Fatal("the final take has no sound track")
+	}
+	out, _ := exec.Command("ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", e.path(k.Sound)).Output()
+	sec, _ := strconv.ParseFloat(strings.TrimSpace(string(out)), 64)
+	if n := sec * 24; math.Abs(n-math.Round(n)) > 0.001 || int(math.Round(n)-5)%17 != 0 {
+		t.Errorf("the track is %g s, which is no valid clip length", sec)
+	}
+}

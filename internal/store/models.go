@@ -208,6 +208,10 @@ var AgentDefaults = map[string]domain.Agent{
 		Instructions: ""},
 	domain.RoleVoice: {Name: "Voice", Needs: domain.CapAudio, MaxAttempts: 3, Description: "Speaks the lines in each character's voice before the picture is made, so lips follow a clean recording. Without a model, the renderer makes the voices itself.",
 		Instructions: ""},
+	domain.RoleSound: {Name: "Sound", Needs: domain.CapAudio, MaxAttempts: 2, Description: "Makes the room and everything that moves audible in final takes, under the voice. The picture then follows this sound. Without a model, speaking shots only have the voice.",
+		Instructions: ""},
+	domain.RoleUpscaler: {Name: "Upscaler", Needs: domain.CapVideo, MaxAttempts: 2, Description: "Brings an approved take to full export size. Without a model, the export enlarges it without adding detail.",
+		Instructions: ""},
 	domain.RoleReviewer: {Name: "Reviewer", Needs: domain.CapVision, MaxAttempts: 3, Description: "Describes a finished take without knowing what was asked for.",
 		Instructions: "Describe only what is visible in these frames of one film shot. Count every person, including anyone partly visible, blurred or seen from behind at the edge. Look at hands, faces, clothes, clocks, watches and text for anything malformed. Compare the frames in order and report anything that appears, vanishes or changes shape."},
 	domain.RoleRuleChecker: {Name: "Rule checker", Needs: domain.CapVision, MaxAttempts: 3, Description: "Checks a take against the rules of the library items it uses.",
@@ -224,7 +228,7 @@ var AgentDefaults = map[string]domain.Agent{
 		Instructions: ""},
 }
 
-var AgentOrder = []string{domain.RoleWriter, domain.RoleCasting, domain.RoleVoice, domain.RoleDrafter, domain.RoleRenderer, domain.RoleReviewer, domain.RoleRuleChecker, domain.RoleChecker, domain.RoleRepair, domain.RoleSetBuilder, domain.RoleSetRenderer, domain.RoleChat}
+var AgentOrder = []string{domain.RoleWriter, domain.RoleCasting, domain.RoleVoice, domain.RoleSound, domain.RoleDrafter, domain.RoleRenderer, domain.RoleReviewer, domain.RoleRuleChecker, domain.RoleChecker, domain.RoleRepair, domain.RoleUpscaler, domain.RoleSetBuilder, domain.RoleSetRenderer, domain.RoleChat}
 
 func (t *T) Agent(role string) (domain.Agent, error) {
 	a, ok := AgentDefaults[role]

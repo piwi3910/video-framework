@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -52,7 +53,7 @@ func (p *Pipeline) Export(t *store.T, episodeID string, unapproved bool, w When)
 		return x, domain.Busy("This episode has no shots yet.")
 	}
 	x = domain.Export{ID: store.NewID(), EpisodeID: e.ID, IncludeUnapproved: unapproved, Shots: []domain.ExportShot{}, Missing: []string{}}
-	waiting := []string{}
+	waiting, upscales := []string{}, []string{}
 	for _, s := range shots {
 		if !s.Approved && !unapproved {
 			waiting = append(waiting, fmt.Sprintf("%q (scene %d, shot %d)", s.Title, s.Scene, s.Number))
@@ -69,6 +70,11 @@ func (p *Pipeline) Export(t *store.T, episodeID string, unapproved bool, w When)
 		if k.Media == nil {
 			return x, domain.Busy("The approved take of %q has no video.", s.Title)
 		}
+		open, err := upscaling(t, s.ShotID, k.ID)
+		if err != nil {
+			return x, err
+		}
+		upscales = append(upscales, open...)
 		d := k.Spec.DurationS // the real length is known when the clip is read
 		if !isPicture(k.Media) {
 			d = float64(Frames(d)) / exportFPS
@@ -83,7 +89,7 @@ func (p *Pipeline) Export(t *store.T, episodeID string, unapproved bool, w When)
 		return x, domain.Busy("No shot of this episode has a video yet.")
 	}
 	x.DurationS = round3(x.DurationS)
-	j, err := t.Enqueue(store.NewJob{ProjectID: e.ProjectID, Type: "export", Title: fmt.Sprintf("Export episode %d: %s", e.Number, e.Title), Priority: w.Priority, RunAfter: w.RunAfter, Input: exportInput{x.ID}})
+	j, err := t.Enqueue(store.NewJob{ProjectID: e.ProjectID, Type: "export", Title: fmt.Sprintf("Export episode %d: %s", e.Number, e.Title), Priority: w.Priority, RunAfter: w.RunAfter, DependsOn: upscales, Input: exportInput{x.ID}})
 	if err != nil {
 		return x, err
 	}
@@ -130,7 +136,7 @@ func (p *Pipeline) export(ctx context.Context, r queue.Run) (res queue.Result, e
 			if err != nil {
 				return err
 			}
-			media = append(media, *k.Media)
+			media = append(media, *cmp.Or(k.Upscaled, k.Media))
 		}
 		return
 	})

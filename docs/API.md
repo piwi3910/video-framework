@@ -130,3 +130,7 @@ The Chat agent's model answers for all agents. Runs take a `quality`: `storyboar
 ## Voices
 
 If the Voice agent has a model and every speaker has a voice sample, a `voice` job speaks the lines before the render. The lips follow that recording, and the take keeps its sound. The shot gets longer when the lines need it. A rule on the voice item that starts with `The sample says:` gives the words of the sample, which makes the copy closer.
+
+If the Sound agent has a model, a final take gets a `sound` job before the render: it makes the room and everything that moves audible and lays the spoken lines over it. The renderer follows that track.
+
+If the Upscaler agent has a model, approving a take queues an `upscale` job. The take keeps its own file and gets `upscaled` beside it, which exports use. An export waits for upscaling that is under way.

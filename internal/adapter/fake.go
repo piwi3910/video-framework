@@ -108,6 +108,12 @@ func (f Fake) Media(ctx context.Context, m domain.Model, r MediaRequest, _ strin
 	if err := f.wait(ctx, m, p); err != nil {
 		return Blob{}, err
 	}
+	switch r.Kind {
+	case "sound":
+		return Blob{"audio/wav", tone(float64(r.Frames) / 24)}, nil
+	case "upscale":
+		return r.Videos[0], nil
+	}
 	if r.Kind == "speech" {
 		return Blob{"audio/wav", tone(0.3 * float64(len(strings.Fields(r.Prompt))))}, nil
 	}

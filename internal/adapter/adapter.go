@@ -37,7 +37,7 @@ type ChatRequest struct {
 }
 
 type MediaRequest struct {
-	Kind          string // image or video
+	Kind          string // image, video, speech, sound or upscale
 	Prompt        string
 	Width, Height int
 	Frames        int
