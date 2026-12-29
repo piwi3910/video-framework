@@ -17,6 +17,7 @@ import (
 	"github.com/piwi3910/video-framework/internal/domain"
 	"github.com/piwi3910/video-framework/internal/queue"
 	"github.com/piwi3910/video-framework/internal/store"
+	"github.com/piwi3910/video-framework/sets"
 )
 
 // setLook goes into the names of stored set pictures. Raise it when sets/render.py draws differently.
@@ -443,9 +444,9 @@ func (p *Pipeline) buildSet(ctx context.Context, r queue.Run) (res queue.Result,
 	if err != nil {
 		return
 	}
-	var schema map[string]any
-	if err = json.Unmarshal(b.Data, &schema); err != nil {
-		return res, fmt.Errorf("the sets service sent no usable schema: %w", err)
+	schema := json.RawMessage(b.Data) // as it is, because the model answers in this order: the room before what stands in it
+	if !json.Valid(schema) {
+		return res, errors.New("the sets service sent no usable schema")
 	}
 	pics := slices.DeleteFunc(slices.Clone(i.Latest.Files), func(f domain.AssetFile) bool { return !strings.HasPrefix(f.Mime, "image/") })
 	slices.SortStableFunc(pics, func(a, b domain.AssetFile) int { return roleRank[a.Role] - roleRank[b.Role] })
@@ -454,6 +455,11 @@ func (p *Pipeline) buildSet(ctx context.Context, r queue.Run) (res queue.Result,
 		return
 	}
 	var q strings.Builder
+	var example bytes.Buffer
+	if err = json.Compact(&example, sets.Example); err != nil {
+		return
+	}
+	fmt.Fprintf(&q, "This is how a finished set of another kitchen looks. Follow its form, not its contents:\n%s\n\nNow build this place with 8 to 20 objects. Use at most two decimals.\n", example.Bytes())
 	fmt.Fprintf(&q, "Place: %s\n%s\n", i.Name, i.Latest.Description)
 	for _, rule := range i.Latest.Rules {
 		fmt.Fprintf(&q, "- %s\n", rule)
@@ -465,7 +471,7 @@ func (p *Pipeline) buildSet(ctx context.Context, r queue.Run) (res queue.Result,
 	}
 	ask := q.String()
 	for try := 1; ; try++ {
-		set, err := chat[json.RawMessage](ctx, l, adapter.ChatRequest{User: ask, Images: images, Schema: schema, MaxTokens: 12000})
+		set, err := chat[json.RawMessage](ctx, l, adapter.ChatRequest{User: ask, Images: images, Schema: schema, MaxTokens: 8000})
 		if err != nil {
 			return res, err
 		}
