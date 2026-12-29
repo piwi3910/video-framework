@@ -50,7 +50,7 @@ function WriteDialog({ scene, onClose }: { scene: Scene; onClose: () => void }) 
   );
 }
 
-function PlanDialog({ projectId, episodeId, onClose }: { projectId: ID; episodeId: ID; onClose: () => void }) {
+function PlanDialog({ episodeId, onClose }: { episodeId: ID; onClose: () => void }) {
   const [idea, setIdea] = useState('');
   const [seconds, setSeconds] = useState('60');
   const plan = useAction(() => api.planEpisode(episodeId, { idea: idea.trim(), seconds: Number(seconds) }), {
@@ -59,7 +59,7 @@ function PlanDialog({ projectId, episodeId, onClose }: { projectId: ID; episodeI
   return (
     <FormDialog
       title="Plan from an idea" submitLabel="Plan episode" submitIcon="sparkles" onSubmit={() => plan.mutateAsync(undefined)} onClose={onClose}
-      description={<>The writer makes the scenes, and drafts of the characters, clothes, voices, places and props with a first picture. You approve those in the <Link to={`/projects/${projectId}`}>library</Link> before any shot is written.</>}
+      description="The writer makes the scenes, and drafts of the characters, clothes, voices, places and props with a first picture. You approve those in the library before any shot is written."
     >
       <Textarea label="Idea" required rows={6} placeholder="Who wants what, and what stands in the way?" value={idea} onChange={(e) => setIdea(e.target.value)} />
       <Input label="Length in seconds" type="number" min={15} max={180} step={5} hint="60 or more earns on TikTok. Above 180 it is no longer a Short." value={seconds} onChange={(e) => setSeconds(e.target.value)} />
@@ -197,7 +197,7 @@ export default function Episode() {
           )}
       </Load>
       {dialog === 'run' && <RunDialog title="Run episode" description="Runs every shot that does not have this quality yet, or that changed since. Approved shots are left alone." submitLabel="Run episode" quality="storyboard" onRun={run.mutateAsync} onClose={() => setDialog(null)} />}
-      {dialog === 'plan' && <PlanDialog projectId={projectId} episodeId={episodeId} onClose={() => setDialog(null)} />}
+      {dialog === 'plan' && <PlanDialog episodeId={episodeId} onClose={() => setDialog(null)} />}
       {dialog === 'scene' && <SceneDialog episodeId={episodeId} onClose={() => setDialog(null)} />}
       {dialog === 'edit' && episode && <EpisodeDialog projectId={projectId} episode={episode} onClose={() => setDialog(null)} />}
     </Page>

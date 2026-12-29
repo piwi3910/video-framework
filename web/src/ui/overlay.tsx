@@ -70,7 +70,7 @@ export function SideDrawer({ title, description, footer, onClose, children }: {
  */
 export function FormDialog({ title, description, submitLabel, submitIcon, danger, disabled, onSubmit, onClose, children }: {
   title: string;
-  description?: ReactNode;
+  description?: string;
   submitLabel: string;
   submitIcon?: string;
   danger?: boolean;
