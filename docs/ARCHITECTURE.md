@@ -12,9 +12,15 @@ Local AI video production: agents do the steps, a queue runs them, a library kee
 
 ## Flow of one shot
 
-`prompt` (code) → `render` (renderer) → `review` (reviewer, blind) + `rules` (rule_checker) → `decide` (code) → person approves
+`prompt` (code) → `render` (renderer) → `review` (reviewer, blind) + `rules` (rule_checker) + `check` (checker, measures) → `decide` (code) → person approves
 
-A failed `decide` starts a new take through `repair`, which picks one change. Nothing in this flow is hidden: each step is a job with its input and output stored.
+A failed `decide` starts a new take through `repair`, which picks one change. If the only failures are wrong words, a wrong voice or a freeze, the wording was fine, so only the seed changes and no model is asked. Nothing in this flow is hidden: each step is a job with its input and output stored.
+
+## Measured checks
+
+The `check` job sends the take, the script, the characters' pictures and the voice samples to the service in `checks/`. The service compares faces (YuNet and SFace), words (Whisper) and voices (WeSpeaker), and looks for freezes, black frames and cuts. It uses the CPU only and does one check at a time. Codes and limits are in [API](API.md#checks-service).
+
+A project whose checker has no model gets no `check` job, and its takes are only reviewed.
 
 ## Queue
 
@@ -22,8 +28,14 @@ A job is `waiting` until its dependencies succeed, then `ready`. The scheduler s
 
 ## Adapters
 
-`openai` (vLLM and similar), `comfyui` (workflow file plus bindings, see `workflows/`), `fake` (no GPU, for tests and trying the GUI).
+`openai` (vLLM and similar), `comfyui` (workflow file plus bindings, see `workflows/`), `checks` (the measuring service), `fake` (no GPU, for tests and trying the GUI).
 
 ## Known limits
 
-There is no login, so the server listens on 127.0.0.1 unless told otherwise. Face, voice and word checks from the experiments are not connected yet.
+There is no login, so the server listens on 127.0.0.1 unless told otherwise.
+
+Checks:
+
+- Any difference in words fails a take. A name that Whisper spells another way, such as Eva and Ava, fails every take, and then a person has to approve it.
+- The speaker model learned from English voices, and its limits were set on women's voices. Other languages use the multilingual Whisper model, which has not been tried on real takes.
+- Numbers can't be compared as words in a few languages, such as Chinese.

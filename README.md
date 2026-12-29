@@ -26,9 +26,21 @@ Under **Agents and models**:
 | --- | --- | --- |
 | Renderer | `comfyui`, model `h3-reference-video` | MiniMax H3, Radeon AI PRO R9700 |
 | Casting | `comfyui`, model `h3-image` | MiniMax H3 Image, same card |
+| Checker | `checks`, the service in `checks/` | CPU, about 5 s for a 5 s take on 2 cores |
 | Writer, Reviewer, Rule checker, Repair | `openai`, any vLLM server; vision for the two checkers | Qwen3.6-35B |
 
 The base URL of an `openai` model includes `/v1`. To switch off a Qwen model's thinking, set its options to `{"request": {"chat_template_kwargs": {"enable_thinking": false}}}`.
+
+### Measure every take
+
+The checker compares faces, spoken words and voices with the library and the script. It needs no GPU, about 2 GB of memory, and 1 GB of disk for models, which the image build downloads.
+
+```sh
+docker build -t studio-checks checks
+docker run -d --name studio-checks --restart unless-stopped -p 127.0.0.1:8090:8090 studio-checks
+```
+
+Then add a model with the adapter `checks`, the address `http://127.0.0.1:8090` and the capability Measure, and point the Checker to it. Until you do, takes are reviewed but not measured. The service has no login, so keep its port private.
 
 Another ComfyUI model needs only a new file in `workflows/`.
 
@@ -39,6 +51,7 @@ Another ComfyUI model needs only a new file in `workflows/`.
 | `internal/pipeline` | what each agent does, the prompt builder and the pass/fail rules |
 | `internal/queue`, `internal/store/jobs.go` | running jobs, and choosing the next one |
 | `internal/adapter` | model servers |
+| `checks` | Python service that measures faces, words, voices, freezes, black frames and cuts |
 | `internal/store` | database, library versions, project folders |
 | `internal/api` | HTTP API |
 | `web` | React GUI |
@@ -50,4 +63,12 @@ Another ComfyUI model needs only a new file in `workflows/`.
 
 ```sh
 make test
+```
+
+The checks service has its own tests. Without the two variables they skip the models and the real takes.
+
+```sh
+cd checks
+pip install -r requirements-dev.txt
+CHECKS_MODELS=models CHECKS_MEDIA=/path/to/example/takes pytest
 ```
