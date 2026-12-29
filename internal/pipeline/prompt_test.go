@@ -188,3 +188,17 @@ func TestChatSchemaAsksForTheKindOfChangeFirst(t *testing.T) {
 		t.Errorf("%d changes, %d of them start with op", n, first)
 	}
 }
+
+func TestChatChangesOneSpokenLine(t *testing.T) {
+	s := domain.Shot{ID: "s", Title: "Leaving", Refs: []domain.ShotRef{{ItemID: "v"}}, Spec: domain.ShotSpec{Framing: "Wide", Dialogue: []domain.DialogueLine{{SpeakerItemID: "v", Line: "Hi.", Manner: "Flat"}, {SpeakerItemID: "v", Line: "I'm leaving."}}}}
+	d := &desk{shots: map[string]domain.Shot{"1.4": s}, names: map[string]string{"v": "Vanessa"}}
+	var x said
+	json.Unmarshal([]byte(`{"changes":[{"op":"edit_shot","shot":"1.4","field":"line 2","value":"\"Don't follow me.\""},{"op":"edit_shot","shot":"1.4","field":"framing","value":"Wide"},{"op":"edit_shot","shot":"1.4","field":"line 9","value":"No"}]}`), &x)
+	cs, already := d.changes(x, "")
+	if len(cs) != 1 || cs[0].Before != "I'm leaving." || cs[0].After != "Don't follow me." || len(cs[0].Lines) != 2 || cs[0].Lines[0].Manner != "Flat" || cs[0].Lines[1].Line != "Don't follow me." || len(cs[0].ItemIDs) != 1 {
+		t.Errorf("changes: %+v", cs)
+	}
+	if len(already) != 1 || s.Spec.Dialogue[1].Line != "I'm leaving." {
+		t.Errorf("already: %v, shot: %v", already, s.Spec.Dialogue)
+	}
+}
