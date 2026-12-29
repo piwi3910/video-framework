@@ -274,12 +274,12 @@ func (t *T) Claim() (*domain.Job, error) {
 		}
 		for _, r := range m.Places() {
 			p := byID[r.PoolID]
-			if p.Running >= p.Slots {
+			if p.Running >= p.Slots || p.Problem != "" {
 				continue
 			}
 			// A render that was already sent to a server is collected there, not started again elsewhere.
 			sent := j.ExternalID != "" && j.PoolID != nil && j.ModelID != nil && *j.ModelID == m.ID
-			if _, there := m.At(deref(j.PoolID)); sent && there && *j.PoolID != p.ID {
+			if _, there := m.At(deref(j.PoolID)); sent && there && *j.PoolID != p.ID && byID[*j.PoolID].Problem == "" {
 				continue
 			}
 			isWarm := p.LoadedModelID != nil && *p.LoadedModelID == m.ID
@@ -374,6 +374,18 @@ func (t *T) Fail(id, msg string, permanent bool) (bool, error) {
 		return true, err
 	}
 	return true, t.cancelDependents(id)
+}
+
+// PoolDown takes a pool that stopped working out of use, and gives the job back without using up an attempt.
+func (t *T) PoolDown(j domain.Job, msg string) error {
+	if err := t.exec(`UPDATE pools SET problem=?, loaded_model_id=NULL WHERE id=?`, msg, deref(j.PoolID)); err != nil {
+		return err
+	}
+	if err := t.exec(`UPDATE jobs SET error=?, attempts=attempts-1, started_at=NULL, progress=0, external_id='' WHERE id=?`, "Moved to another card: "+msg, j.ID); err != nil {
+		return err
+	}
+	t.Emit("queue", "queue", "")
+	return t.setStatus(j.ID, domain.JobReady)
 }
 
 // Requeue puts jobs that were interrupted by a restart back without using up an attempt.

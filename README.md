@@ -24,7 +24,7 @@ Under **Agents and models**:
 
 | Agent | Needs | Tested with |
 | --- | --- | --- |
-| Renderer | `comfyui`, model `h3-full` (20 steps, best), or `h3-reference-video` (8 steps, quicker) | MiniMax H3, Radeon AI PRO R9700 |
+| Renderer | `comfyui`, model `h3-full` (20 steps with the Realism People add-on, best), or `h3-reference-video` (8 steps, quicker) | MiniMax H3, Radeon AI PRO R9700 |
 | Casting | `comfyui`, model `h3-image` | MiniMax H3 Image, same card |
 | Composer | `comfyui`, model `ace-music`, capability Music | ACE Music v1 Flash. Not yet run on a real server |
 | Checker | `checks`, the service in `checks/` | CPU, about 5 s for a 5 s take on 2 cores |

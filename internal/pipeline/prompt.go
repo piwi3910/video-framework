@@ -71,6 +71,11 @@ func retime(prompt string, starts []float64) string {
 	})
 }
 
+// People look made when their skin is perfect and nothing moves between the words.
+const realPeople = "Unretouched skin with fine pores, natural blinking and breathing"
+
+var realistic = regexp.MustCompile(`(?i)\b(real|realistic|photorealistic|photograph|footage)\b`)
+
 func noStop(s string) string { return strings.TrimRight(strings.TrimSpace(s), ".") }
 
 // BuildPrompt writes the six-part prompt H3 was trained on. Free-form prompts made it invent words.
@@ -271,6 +276,9 @@ func BuildPrompt(p domain.Project, spec domain.ShotSpec, refs []RefItem) (out Pr
 	}
 	if layout != "" {
 		d.WriteString(" " + layout)
+	}
+	if realistic.MatchString(style) && slices.ContainsFunc(visual, func(r RefItem) bool { return r.Item.Kind == domain.KindCharacter }) {
+		style += ". " + realPeople // not part of the style itself, which also goes into pictures of empty places
 	}
 	if style != "" {
 		d.WriteString(" " + sentence(style))

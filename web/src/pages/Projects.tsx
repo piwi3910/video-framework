@@ -17,10 +17,13 @@ const ASPECTS = [
   { value: '1:1', label: '1:1 square' },
 ];
 
+// Asking for "photorealistic" gives a computer-made look. Naming a camera and one light does not.
+const REAL_LOOK = 'Real camera footage, not a render: 50mm lens, true colours, light film grain, one light source with natural soft shadows';
+
 export function ProjectDialog({ project, onClose }: { project?: Project; onClose: () => void }) {
   const navigate = useNavigate();
   const [form, setForm] = useState({
-    name: project?.name ?? '', description: project?.description ?? '', style: project?.style ?? '',
+    name: project?.name ?? '', description: project?.description ?? '', style: project?.style ?? REAL_LOOK,
     aspect: project?.aspect || '9:16', language: project?.language ?? '',
   });
   const save = useAction((body: ProjectInput) => (project ? api.updateProject(project.id, body) : api.createProject(body)), {

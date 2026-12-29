@@ -160,7 +160,7 @@ export const api = {
 
   pools: () => get<T.Pool[]>('/pools'),
   createPool: (body: PoolInput) => post<T.Pool>('/pools', body),
-  updatePool: (id: T.ID, body: Partial<PoolInput>) => patch<T.Pool>(`/pools/${id}`, body),
+  updatePool: (id: T.ID, body: Partial<PoolInput> & { problem?: string }) => patch<T.Pool>(`/pools/${id}`, body),
   deletePool: (id: T.ID) => del(`/pools/${id}`),
   models: () => get<T.Model[]>('/models'),
   createModel: (body: ModelInput) => post<T.Model>('/models', body),

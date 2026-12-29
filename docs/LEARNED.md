@@ -12,3 +12,12 @@ Read on 30 December 2026. We use their ideas and measurements, not their code.
 | [Qwen3-TTS](https://github.com/QwenLM/Qwen3-TTS) | Design a voice, then clone it for every line |
 
 To take over next: two takes of a cut to choose from, a head-and-shoulders picture beside the full-length one for two people in one picture (one collage per person makes the model draw extra people), and a posting kit.
+
+## The painted look
+
+H3 makes smooth, plastic skin by itself. Others fixed it, and we do the same:
+
+- fal's Realism People add-on (`h3-realism-people-t2v-i2v-r2v.safetensors` in `models/loras`) at 0.75, in finals and drafts. Above 0.8 it is too much.
+- Finals: 20 steps, `res_multistep` with `beta`, 768x1344. Drafts: the 8-step v1.1 speed-up at 0.85, no longer the 4-step one.
+- No upscaling model by default. It makes skin oily. The export enlarges and adds light grain.
+- Style text names a camera and one light and never says photorealistic. Skin wording is only added to shots with people.

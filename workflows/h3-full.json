@@ -80,7 +80,7 @@
    "class_type": "MiniMaxH3SigmaShift",
    "inputs": {
     "model": [
-     "1",
+     "5",
      0
     ],
     "shift_video": 12,
@@ -112,7 +112,7 @@
      "6",
      0
     ],
-    "scheduler": "simple",
+    "scheduler": "beta",
     "steps": 20,
     "denoise": 1
    }
@@ -212,6 +212,17 @@
      "15",
      0
     ]
+   }
+  },
+  "5": {
+   "class_type": "LoraLoaderModelOnly",
+   "inputs": {
+    "model": [
+     "1",
+     0
+    ],
+    "lora_name": "h3-realism-people-t2v-i2v-r2v.safetensors",
+    "strength_model": 0.75
    }
   }
  },

@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -232,7 +234,7 @@ type history struct {
 
 func (c ComfyUI) Media(ctx context.Context, m domain.Model, r MediaRequest, resume string, progress Progress) (Blob, error) {
 	parent := ctx
-	ctx, stop := context.WithTimeout(ctx, time.Duration(optFloat(m, "timeout_s", 3600))*time.Second)
+	ctx, stop := context.WithTimeout(ctx, time.Duration(optFloat(m, "timeout_s", max(600, 5*optFloat(m, "expected_s", 200))))*time.Second)
 	defer stop()
 	w, err := loadWorkflow(m.Model)
 	if err != nil {
@@ -287,6 +289,9 @@ func (c ComfyUI) Media(ctx context.Context, m domain.Model, r MediaRequest, resu
 				c.stop(m, id)
 			}
 			if parent.Err() == nil {
+				if c.hangs(m, id) {
+					return Blob{}, queue.Down{Err: errors.New("the graphics card stopped answering")}
+				}
 				return Blob{}, fmt.Errorf("the render took longer than its time limit")
 			}
 			return Blob{}, ctx.Err()
@@ -310,10 +315,33 @@ func (c ComfyUI) Media(ctx context.Context, m domain.Model, r MediaRequest, resu
 			continue
 		}
 		if x.Status.Str != "success" {
-			return Blob{}, fmt.Errorf("render failed: %s", x.reason())
+			err := fmt.Errorf("render failed: %s", x.reason())
+			if lostCard.MatchString(err.Error()) {
+				return Blob{}, queue.Down{Err: err}
+			}
+			return Blob{}, err
 		}
 		return c.fetch(ctx, m, x, w.Save)
 	}
+}
+
+var stopWait = 20 * time.Second // shorter in tests
+
+// What ROCm and CUDA say when the card itself is gone. Running out of memory is not among them.
+var lostCard = regexp.MustCompile(`(?i)HIP error|CUDA error|device (is )?lost|fallen off the bus|no (ROCm|CUDA)-capable device|HSA_STATUS_ERROR`)
+
+// hangs reports whether a stopped render is still running after a while. Nothing but a restart ends that.
+func (c ComfyUI) hangs(m domain.Model, id string) bool {
+	ctx, done := context.WithTimeout(context.Background(), stopWait+10*time.Second)
+	defer done()
+	time.Sleep(stopWait)
+	var q struct {
+		Running [][]any `json:"queue_running"`
+	}
+	if call(ctx, m, "GET", "/api/queue", nil, &q) != nil {
+		return true
+	}
+	return slices.ContainsFunc(q.Running, func(e []any) bool { return len(e) > 1 && e[1] == id })
 }
 
 func (h history) reason() string {

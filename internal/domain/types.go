@@ -252,6 +252,7 @@ type Pool struct {
 	Slots         int     `json:"slots"`
 	Running       int     `json:"running"`
 	LoadedModelID *string `json:"loaded_model_id"`
+	Problem       string  `json:"problem"` // why it gets no jobs, empty when it works
 }
 
 type Model struct {

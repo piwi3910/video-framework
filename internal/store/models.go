@@ -12,12 +12,12 @@ import (
 
 func scanPool(scan func(...any) error) (p domain.Pool, err error) {
 	var m sql.NullString
-	err = scan(&p.ID, &p.Name, &p.Slots, &m, &p.Running)
+	err = scan(&p.ID, &p.Name, &p.Slots, &m, &p.Running, &p.Problem)
 	p.LoadedModelID = ptr(m)
 	return
 }
 
-const poolSQL = `SELECT id, name, slots, loaded_model_id, (SELECT COUNT(*) FROM jobs j WHERE j.pool_id=pools.id AND j.status='running') FROM pools`
+const poolSQL = `SELECT id, name, slots, loaded_model_id, (SELECT COUNT(*) FROM jobs j WHERE j.pool_id=pools.id AND j.status='running'), problem FROM pools`
 
 func (t *T) Pools() ([]domain.Pool, error) { return all(t, scanPool, poolSQL+` ORDER BY name`) }
 
@@ -46,7 +46,7 @@ func (t *T) SavePool(p domain.Pool) (domain.Pool, error) {
 	if p.ID == "" {
 		p.ID = NewID()
 	}
-	if err := t.exec(`INSERT INTO pools(id, name, slots) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, slots=excluded.slots`, p.ID, p.Name, p.Slots); err != nil {
+	if err := t.exec(`INSERT INTO pools(id, name, slots, problem) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, slots=excluded.slots, problem=excluded.problem`, p.ID, p.Name, p.Slots, p.Problem); err != nil {
 		return p, err
 	}
 	t.Emit("queue", p.ID, "")

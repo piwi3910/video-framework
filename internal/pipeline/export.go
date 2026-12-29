@@ -438,6 +438,9 @@ func (c clip) measure(ctx context.Context, progress func(float64)) (m loudness, 
 	return
 }
 
+// Perfectly clean pictures look made. The grain is the last step of the picture, under the captions.
+const filmGrain = "noise=c0s=5:c0f=t"
+
 // segment writes the clip with exactly the same format and an exact number of frames and samples,
 // so picture and sound can't drift apart however many segments follow each other.
 func (c clip) segment(ctx context.Context, gain, out string, progress func(float64)) error {
@@ -447,7 +450,7 @@ func (c clip) segment(ctx context.Context, gain, out string, progress func(float
 	}
 	in = append(in, "-protocol_whitelist", "file", "-i", "file:"+c.path)
 	video := fmt.Sprintf("[0:v:0]fps=%d:start_time=0,scale=w=iw*sar:h=ih,setsar=1,scale=%d:%d:force_original_aspect_ratio=%s:flags=lanczos:in_color_matrix=%s:out_color_matrix=bt709:out_range=tv,"+
-		"crop=min(iw\\,%d):min(ih\\,%d),pad=%d:%d:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709,tpad=stop=-1:stop_mode=clone,trim=end_frame=%d%s[v]",
+		"crop=min(iw\\,%d):min(ih\\,%d),pad=%d:%d:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709,tpad=stop=-1:stop_mode=clone,trim=end_frame=%d,"+filmGrain+"%s[v]",
 		exportFPS, c.w, c.h, c.fit(), c.matrix, c.w, c.h, c.w, c.h, c.frames, c.captions)
 	sound := fmt.Sprintf("anullsrc=r=%d:cl=stereo", exportRate)
 	if c.sound {

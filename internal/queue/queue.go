@@ -19,6 +19,12 @@ type Permanent struct{ Err error }
 func (p Permanent) Error() string { return p.Err.Error() }
 func (p Permanent) Unwrap() error { return p.Err }
 
+// Down marks an error that comes from the machine and not from the job: the job runs elsewhere.
+type Down struct{ Err error }
+
+func (d Down) Error() string { return d.Err.Error() }
+func (d Down) Unwrap() error { return d.Err }
+
 // Run is one attempt at a job.
 type Run struct {
 	Job      domain.Job
@@ -135,6 +141,10 @@ func (q *Queue) run(ctx context.Context, cancel context.CancelCauseFunc, j domai
 	if e := q.S.Do(save, func(t *store.T) error {
 		if ok, err := t.Owns(j.ID, j.Attempts); err != nil || !ok {
 			return err
+		}
+		var down Down
+		if errors.As(err, &down) && j.PoolID != nil {
+			return t.PoolDown(j, err.Error())
 		}
 		last, e := t.Fail(j.ID, err.Error(), permanent)
 		if e != nil || !last || q.OnFailed == nil {

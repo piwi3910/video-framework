@@ -3,6 +3,7 @@ package adapter
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/piwi3910/video-framework/internal/domain"
+	"github.com/piwi3910/video-framework/internal/queue"
 )
 
 // comfy is a small stand-in for a ComfyUI server.
@@ -92,8 +94,16 @@ func TestComfyUIReferenceVideo(t *testing.T) {
 		t.Fatalf("%v, %d renders", err, len(c.prompts))
 	}
 	c.fail = "HIP out of memory"
-	if _, err := (ComfyUI{}).Media(t.Context(), m, req, "", p); err == nil || !strings.Contains(err.Error(), "VAEDecode: HIP out of memory") {
+	if _, err = (ComfyUI{}).Media(t.Context(), m, req, "", p); err == nil || !strings.Contains(err.Error(), "VAEDecode: HIP out of memory") {
 		t.Fatal(err)
+	}
+	var down queue.Down
+	if errors.As(err, &down) {
+		t.Fatal("running out of memory is not a broken card")
+	}
+	c.fail = "HIP error: unspecified launch failure"
+	if _, err := (ComfyUI{}).Media(t.Context(), m, req, "", p); !errors.As(err, &down) {
+		t.Fatalf("a lost card must be reported: %v", err)
 	}
 	req.Images = make([]Blob, 10)
 	for i := range req.Images {

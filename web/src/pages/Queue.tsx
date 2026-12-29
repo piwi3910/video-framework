@@ -17,11 +17,18 @@ const PAGE_SIZE = 100;
 function PoolCard({ pool }: { pool: Pool }) {
   const models = useModels();
   const loaded = models.data?.find((model) => model.id === pool.loaded_model_id);
+  const again = useAction(() => api.updatePool(pool.id, { problem: '' }), { stale: [keys.pools, keys.queue], done: `${pool.name} is in use again` });
   return (
     <div className="az-card st-card">
       <h3 className="st-card__title">{pool.name}</h3>
       <Meter value={pool.running} max={Math.max(pool.slots, 1)} label="Slots in use" valueLabel={`${pool.running} of ${pool.slots}`} />
       <div className="st-meta"><span>Loaded model</span><span className="mono">{loaded?.name ?? pool.loaded_model_id ?? DASH}</span></div>
+      {pool.problem && (
+        <Alert tone="bad" title="Not in use">
+          {pool.problem}. Its jobs moved to other cards. Restart the machine or check the card first.
+          <div className="st-actions"><Button size="sm" variant="secondary" disabled={again.isPending} onClick={() => again.mutate(undefined)}>Use it again</Button></div>
+        </Alert>
+      )}
     </div>
   );
 }

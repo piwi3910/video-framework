@@ -55,7 +55,7 @@ PATCH changes only the fields sent.
 | POST `/jobs/{id}/{pause,resume,cancel,retry}` | | Job. Cancel also cancels the jobs that depend on it |
 | GET `/queue` | | QueueState |
 | POST `/queue/{pause,resume}` | | QueueState. Running jobs finish |
-| GET, POST `/pools`; PATCH, DELETE `/pools/{id}` | name, slots | Pool |
+| GET, POST `/pools`; PATCH, DELETE `/pools/{id}` | name, slots, problem | Pool. `problem` says why a card gets no jobs; set it to "" to use the card again |
 | GET, POST `/models`; PATCH, DELETE `/models/{id}` | Model fields except id | Model |
 | POST `/models/{id}/test` | | `{ok, detail, ms}` |
 | GET `/agents`; PATCH `/agents/{role}` | model_id?, instructions?, max_attempts? | Agent |
