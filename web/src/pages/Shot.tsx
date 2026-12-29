@@ -1,15 +1,15 @@
 import { useQueries, useQuery } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { api } from '../api/client';
 import type { ShotInput } from '../api/client';
 import { useAction, useEpisodes, useItems, useProject } from '../api/hooks';
 import { keys } from '../api/keys';
-import type { DialogueLine, Finding, ID, LibraryItem, Shot, Take } from '../api/types';
+import type { CheckOutput, DialogueLine, Finding, ID, LibraryItem, Shot, Take } from '../api/types';
 import { Alert, Badge, Button, Checkbox, CodeBlock, EmptyState, IconButton, Input, Select, Textarea } from '../azrty';
 import { ErrorNote, Load, Media, Page, Section, StatusBadge, UnsavedGuard, useDraft } from '../ui/common';
 import { ago, plural } from '../ui/format';
-import { KINDS, SHOT_STATUS, TAKE_STATUS } from '../ui/labels';
+import { FINDINGS, KINDS, SHOT_STATUS, TAKE_STATUS } from '../ui/labels';
 import { FormDialog } from '../ui/overlay';
 import { RunShotDialog } from './Episode';
 import { JobChain } from './jobs';
@@ -35,7 +35,7 @@ export function Findings({ findings, status }: { findings: Finding[]; status: Ta
         <li key={index}>
           <div className="st-inline">
             {finding.severity === 'fail' ? <Badge tone="bad" icon="x">Fail</Badge> : <Badge tone="warn" icon="triangle-alert">Warning</Badge>}
-            <span className="mono">{finding.code}</span>
+            {FINDINGS[finding.code] ? <span title={finding.code}>{FINDINGS[finding.code]}</span> : <span className="mono">{finding.code}</span>}
           </div>
           <span>{finding.detail}</span>
           <span className="muted">Found by <span className="mono">{finding.source}</span></span>
@@ -44,6 +44,38 @@ export function Findings({ findings, status }: { findings: Finding[]; status: Ta
     </ul>
   );
 }
+
+const shotJobs = (shot: Shot) => {
+  const filter = { shot_id: shot.id, limit: 200 };
+  return { queryKey: keys.jobs(filter), queryFn: () => api.jobs(filter) };
+};
+
+/** The numbers behind the findings, from the take's check job. Shows nothing when the take was not measured. */
+function Measurements({ shot, take }: { shot: Shot; take: Take }) {
+  const jobs = useQuery(shotJobs(shot));
+  const job = jobs.data?.find((j) => j.take_id === take.id && j.type === 'check' && j.status === 'succeeded');
+  const m = (job?.output as CheckOutput | null | undefined)?.measured;
+  if (!m?.frames) return null;
+  const rows: [string, string][] = [
+    ...(m.people ?? []).map((p): [string, string] => [`Face of ${p.name}`, p.face_median === null ? 'Not measured' : `${p.face_median.toFixed(2)}, lowest ${(p.face_worst ?? 0).toFixed(2)}`]),
+    ...(m.voices ?? []).map((v): [string, string] => [`Voice of ${v.name}${v.line ? `, line ${v.line}` : ''}`, v.score === null ? 'Too short to measure' : v.score.toFixed(2)]),
+    ['Heard', m.heard || 'No speech'],
+    ...(m.speech_ends != null && m.seconds != null ? [['Speech ends', `${m.speech_ends.toFixed(1)} s of ${m.seconds.toFixed(1)} s`] as [string, string]] : []),
+    ['Most faces at once', String(m.faces_most ?? 0)],
+    ['Longest freeze', plural(m.longest_freeze ?? 0, 'frame')],
+    ['Cuts', String(m.hard_cuts ?? 0)],
+  ];
+  return (
+    <details className="st-details">
+      <summary>Measurements</summary>
+      <dl className="az-props st-props">{rows.map(([label, value]) => <Fragment key={label}><dt>{label}</dt><dd>{value}</dd></Fragment>)}</dl>
+      <span className="muted">1 is an identical face or voice. A face needs {FACE_LIMIT}, a voice {VOICE_LIMIT}.</span>
+    </details>
+  );
+}
+// The limits of the checks service, in checks/measure.py.
+const FACE_LIMIT = 0.36;
+const VOICE_LIMIT = 0.35;
 
 function RejectDialog({ take, shot, onClose }: { take: Take; shot: Shot; onClose: () => void }) {
   const [reason, setReason] = useState('');
@@ -78,6 +110,7 @@ function TakeCard({ shot, take }: { shot: Shot; take: Take }) {
         <div className="st-meta"><span>{ago(take.created_at)}</span><span>Seed <span className="mono">{take.seed}</span></span></div>
         <div className="st-stack"><h4 className="az-field__label">Changed from the previous take</h4><span>{take.change || (take.number === 1 ? 'Nothing, this is the first take.' : 'Not recorded')}</span></div>
         <div className="st-stack"><h4 className="az-field__label">Findings</h4><Findings findings={take.findings} status={take.status} /></div>
+        <Measurements shot={shot} take={take} />
         <details className="st-details"><summary>Prompt</summary>{take.prompt ? <CodeBlock title="prompt" code={take.prompt} copyable maxHeight={260} /> : <span className="muted">Not written yet.</span>}</details>
         {finished && (
           <div className="st-actions st-tile__foot">
@@ -227,8 +260,7 @@ function PinnedItems({ projectId, shot }: { projectId: ID; shot: Shot }) {
 
 function ShotJobs({ shot }: { shot: Shot }) {
   const [all, setAll] = useState(false);
-  const filter = { shot_id: shot.id, limit: 200 };
-  const jobs = useQuery({ queryKey: keys.jobs(filter), queryFn: () => api.jobs(filter) });
+  const jobs = useQuery(shotJobs(shot));
   return (
     <Section title="Jobs">
       <Load query={jobs}>

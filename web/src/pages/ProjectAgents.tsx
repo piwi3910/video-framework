@@ -29,9 +29,13 @@ function OverrideCard({ projectId, agent, override, models }: { projectId: ID; a
     >
       <UnsavedGuard dirty={dirty} />
       <ModelPicker needs={agent.needs} models={models} value={value.model_id} emptyLabel={`Studio setting (${studioModel})`} onChange={(model_id) => draft.set({ model_id })} />
-      <Switch label="Own instructions" hint="Replaces the studio instructions in this project" checked={own} onChange={(e) => draft.set({ instructions: e.target.checked ? agent.instructions : null })} />
-      {own ? <Textarea label="Instructions" rows={7} mono value={value.instructions ?? ''} onChange={(e) => draft.set({ instructions: e.target.value })} />
-        : <details className="st-details"><summary>Studio instructions</summary><p className="st-text st-pre">{agent.instructions || 'None'}</p></details>}
+      {agent.needs !== 'measure' && (
+        <>
+          <Switch label="Own instructions" hint="Replaces the studio instructions in this project" checked={own} onChange={(e) => draft.set({ instructions: e.target.checked ? agent.instructions : null })} />
+          {own ? <Textarea label="Instructions" rows={7} mono value={value.instructions ?? ''} onChange={(e) => draft.set({ instructions: e.target.value })} />
+            : <details className="st-details"><summary>Studio instructions</summary><p className="st-text st-pre">{agent.instructions || 'None'}</p></details>}
+        </>
+      )}
       {save.isError && <ErrorNote error={save.error} title="The agent was not saved" />}
     </SettingsSection>
   );
