@@ -99,7 +99,7 @@ func fill(ctx context.Context, m domain.Model, g map[string]node) error {
 					Required map[string]any `json:"required"`
 				} `json:"input"`
 			}
-			if err := call(ctx, m, "GET", "/object_info/"+url.PathEscape(n.Class), nil, &out); err != nil {
+			if err := call(ctx, m, "GET", "/api/object_info/"+url.PathEscape(n.Class), nil, &out); err != nil {
 				return err
 			}
 			c, ok := out[n.Class]
@@ -162,7 +162,7 @@ func (ComfyUI) upload(ctx context.Context, m domain.Model, b Blob) (string, erro
 	f.Write(b.Data)
 	w.WriteField("overwrite", "true")
 	w.Close()
-	req, err := http.NewRequestWithContext(ctx, "POST", m.BaseURL+"/upload/image", &buf)
+	req, err := http.NewRequestWithContext(ctx, "POST", m.BaseURL+"/api/upload/image", &buf)
 	if err != nil {
 		return "", err
 	}
@@ -220,7 +220,7 @@ func (c ComfyUI) Media(ctx context.Context, m domain.Model, r MediaRequest, resu
 		var out struct {
 			ID string `json:"prompt_id"`
 		}
-		if err := call(ctx, m, "POST", "/prompt", map[string]any{"prompt": g}, &out); err != nil {
+		if err := call(ctx, m, "POST", "/api/prompt", map[string]any{"prompt": g}, &out); err != nil {
 			return Blob{}, err
 		}
 		id = out.ID
@@ -241,7 +241,7 @@ func (c ComfyUI) Media(ctx context.Context, m domain.Model, r MediaRequest, resu
 		case <-time.After(time.Second):
 		}
 		var h map[string]history
-		if err := call(ctx, m, "GET", "/history/"+url.PathEscape(id), nil, &h); err != nil {
+		if err := call(ctx, m, "GET", "/api/history/"+url.PathEscape(id), nil, &h); err != nil {
 			if misses++; misses > 30 {
 				return Blob{}, err
 			}
@@ -296,7 +296,7 @@ func (ComfyUI) fetch(ctx context.Context, m domain.Model, h history, save string
 				}
 			}
 			var b []byte
-			if err := call(ctx, m, "GET", "/view?"+q.Encode(), nil, &b); err != nil {
+			if err := call(ctx, m, "GET", "/api/view?"+q.Encode(), nil, &b); err != nil {
 				return Blob{}, err
 			}
 			return Blob{Data: b}, nil
@@ -308,14 +308,14 @@ func (ComfyUI) fetch(ctx context.Context, m domain.Model, h history, save string
 // known reports whether the server still has this render queued, running or finished.
 func (ComfyUI) known(ctx context.Context, m domain.Model, id string) bool {
 	var h map[string]json.RawMessage
-	if call(ctx, m, "GET", "/history/"+url.PathEscape(id), nil, &h) == nil && h[id] != nil {
+	if call(ctx, m, "GET", "/api/history/"+url.PathEscape(id), nil, &h) == nil && h[id] != nil {
 		return true
 	}
 	var q struct {
 		Running [][]any `json:"queue_running"`
 		Pending [][]any `json:"queue_pending"`
 	}
-	if err := call(ctx, m, "GET", "/queue", nil, &q); err != nil {
+	if err := call(ctx, m, "GET", "/api/queue", nil, &q); err != nil {
 		return true // can't tell, so don't give up on it
 	}
 	for _, e := range append(q.Running, q.Pending...) {
@@ -330,8 +330,8 @@ func (ComfyUI) known(ctx context.Context, m domain.Model, id string) bool {
 func (ComfyUI) stop(m domain.Model, id string) {
 	ctx, done := context.WithTimeout(context.Background(), 10*time.Second)
 	defer done()
-	call(ctx, m, "POST", "/queue", map[string]any{"delete": []string{id}}, nil)
-	call(ctx, m, "POST", "/interrupt", map[string]any{"prompt_id": id}, nil)
+	call(ctx, m, "POST", "/api/queue", map[string]any{"delete": []string{id}}, nil)
+	call(ctx, m, "POST", "/api/interrupt", map[string]any{"prompt_id": id}, nil)
 }
 
 func (ComfyUI) Chat(context.Context, domain.Model, ChatRequest) (json.RawMessage, error) {
@@ -348,7 +348,7 @@ func (ComfyUI) Test(ctx context.Context, m domain.Model) (string, error) {
 			Version string `json:"comfyui_version"`
 		} `json:"system"`
 	}
-	if err := call(ctx, m, "GET", "/system_stats", nil, &s); err != nil {
+	if err := call(ctx, m, "GET", "/api/system_stats", nil, &s); err != nil {
 		return "", err
 	}
 	if err := fill(ctx, m, w.Graph); err != nil {

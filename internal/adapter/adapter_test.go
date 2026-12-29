@@ -27,18 +27,18 @@ func (c *comfy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	js := func(v any) { json.NewEncoder(w).Encode(v) }
 	id := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
 	switch {
-	case strings.HasPrefix(r.URL.Path, "/object_info/"):
+	case strings.HasPrefix(r.URL.Path, "/api/object_info/"):
 		js(map[string]any{id: map[string]any{"input": map[string]any{"required": map[string]any{"mystery": []any{"INT", map[string]any{"default": 7}}}}}})
-	case r.URL.Path == "/upload/image":
+	case r.URL.Path == "/api/upload/image":
 		_, h, _ := r.FormFile("image")
 		js(map[string]any{"name": h.Filename})
-	case r.URL.Path == "/prompt":
+	case r.URL.Path == "/api/prompt":
 		var b struct{ Prompt map[string]node }
 		json.NewDecoder(r.Body).Decode(&b)
 		c.prompts = append(c.prompts, b.Prompt)
 		c.known["r1"] = "success"
 		js(map[string]any{"prompt_id": "r1"})
-	case strings.HasPrefix(r.URL.Path, "/history/"):
+	case strings.HasPrefix(r.URL.Path, "/api/history/"):
 		st, ok := c.known[id]
 		if !ok || st == "" {
 			js(map[string]any{})
@@ -49,7 +49,7 @@ func (c *comfy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		js(map[string]any{id: map[string]any{"status": map[string]any{"status_str": st}, "outputs": map[string]any{"16": map[string]any{"images": []any{map[string]any{"filename": "a.mp4", "subfolder": "studio", "type": "output"}}, "animated": []any{true}}}}})
-	case r.URL.Path == "/view":
+	case r.URL.Path == "/api/view":
 		if r.URL.Query().Get("filename") != "a.mp4" || r.URL.Query().Get("subfolder") != "studio" {
 			w.WriteHeader(404)
 			return

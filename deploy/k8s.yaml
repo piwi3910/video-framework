@@ -30,7 +30,7 @@ spec:
         image: python:3.13-trixie
         command: [bash, /studio/deploy/render.sh]
         ports: [{containerPort: 8188}]
-        readinessProbe: {httpGet: {path: /queue, port: 8188}, periodSeconds: 10}
+        readinessProbe: {httpGet: {path: /api/queue, port: 8188}, periodSeconds: 10}
         resources:
           requests: {cpu: "4", memory: 24Gi, amd.com/gpu: 1}
           limits: {cpu: "24", memory: 52Gi, amd.com/gpu: 1}
@@ -62,6 +62,8 @@ spec:
         command: [bash, /studio/deploy/studio.sh]
         ports: [{containerPort: 8080}]
         readinessProbe: {httpGet: {path: /api/queue, port: 8080}, periodSeconds: 5}
+        # Keys for model servers. A model names its variable in options.api_key_env.
+        envFrom: [{secretRef: {name: studio-llm-key, optional: true}}]
         resources: {requests: {cpu: "1", memory: 512Mi}, limits: {cpu: "16", memory: 8Gi}}
         volumeMounts: [{name: studio, mountPath: /studio}]
       volumes: [{name: studio, hostPath: {path: /data/studio, type: Directory}}]
