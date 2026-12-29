@@ -64,6 +64,17 @@ func TestPromptNumbersMatchTheReferences(t *testing.T) {
 	}
 }
 
+func TestNamesBecomeSubjects(t *testing.T) {
+	refs := []RefItem{item("a", domain.KindCharacter, "Ann", "x", nil), item("b", domain.KindCharacter, "Ann Lee", "y", nil), item("k", domain.KindPlace, "Kitchen", "z", nil)}
+	p, err := BuildPrompt(domain.Project{}, domain.ShotSpec{Action: "Ann hands Ann Lee's cup back in the kitchen as Annie waits", Framing: "Close-up of Ann"}, refs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "Close-up of <Subject 1>. <Subject 1> hands <Subject 2>'s cup back in <Subject 3> as Annie waits."; !strings.Contains(p.Text, want) {
+		t.Fatalf("want %q in\n%s", want, p.Text)
+	}
+}
+
 func TestPromptWarnings(t *testing.T) {
 	refs := []RefItem{}
 	for i := range 6 {

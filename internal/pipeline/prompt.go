@@ -106,6 +106,17 @@ func BuildPrompt(p domain.Project, spec domain.ShotSpec, refs []RefItem) (out Pr
 			subject[visual[i].Item.ID] = n
 		}
 	}
+	// The model knows <Subject 1>, not Vanessa. Longer names go first, so "Vanessa Reed" isn't cut in half.
+	byLen := slices.Clone(visual)
+	slices.SortStableFunc(byLen, func(a, b RefItem) int { return len(b.Item.Name) - len(a.Item.Name) })
+	for _, r := range byLen {
+		if n, ok := subject[r.Item.ID]; ok {
+			re := regexp.MustCompile(`(?i)(^|[^\pL\pN])(?:the )?` + regexp.QuoteMeta(r.Item.Name) + `($|[^\pL\pN])`)
+			for _, f := range []*string{&spec.Action, &spec.Framing, &spec.Camera} {
+				*f = re.ReplaceAllString(*f, fmt.Sprintf("${1}<Subject %d>${2}", n))
+			}
+		}
+	}
 	num := map[int][]string{}
 	for i := range visual {
 		for _, f := range pics[i] {

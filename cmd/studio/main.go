@@ -7,6 +7,7 @@ import (
 	"flag"
 	"io/fs"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -34,6 +35,11 @@ func run() error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	ln, err := net.Listen("tcp", *addr) // first, so a second copy can't touch the data of the one that is running
+	if err != nil {
+		return err
+	}
+	defer ln.Close()
 	s, err := store.Open(*data)
 	if err != nil {
 		return err
@@ -45,12 +51,12 @@ func run() error {
 	q := queue.New(s)
 	p := pipeline.New(s, q)
 	var gui fs.FS = os.DirFS(*web)
-	srv := &http.Server{Addr: *addr, Handler: api.New(s, q, p, gui), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
+	srv := &http.Server{Handler: api.New(s, q, p, gui), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
 
 	qdone, fail := make(chan error, 1), make(chan error, 1)
 	go func() { qdone <- q.Start(ctx) }()
-	go func() { fail <- srv.ListenAndServe() }()
-	slog.Info("studio is up", "url", "http://"+*addr, "data", *data)
+	go func() { fail <- srv.Serve(ln) }()
+	slog.Info("studio is up", "url", "http://"+ln.Addr().String(), "data", *data)
 	select {
 	case err := <-fail:
 		stop()

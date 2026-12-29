@@ -181,7 +181,7 @@ func (t *T) DeleteModel(id string) error {
 // AgentDefaults is the fixed part of each agent. What it uses and what it is told are settings.
 var AgentDefaults = map[string]domain.Agent{
 	domain.RoleWriter: {Name: "Writer", Needs: domain.CapText, MaxAttempts: 3, Description: "Turns a brief into shots that use items from the library.",
-		Instructions: "You plan shots for a short drama. Each shot is one continuous take with one clear action and at most one spoken line per person. Describe only what the camera sees and hears. State what is present and never what is absent. Use physical actions, not feelings held back or avoided. Use library items by their exact names and never describe their looks again."},
+		Instructions: "You plan shots for a short drama. Each shot is one continuous take with one clear action and at most one spoken line per person. Describe only what the camera sees and hears. State what is present and never what is absent. Use physical actions, not feelings held back or avoided. Use library items by their exact names and never describe their looks again. Framing is the shot size and angle, such as medium shot at eye level. Camera is only how the camera moves, or that it holds still. Give each spoken line time to be said."},
 	domain.RoleCasting: {Name: "Casting", Needs: domain.CapImage, MaxAttempts: 2, Description: "Makes reference pictures for library items.",
 		Instructions: "Reference photo, even soft studio light, plain light grey background, natural texture, sharp focus."},
 	domain.RoleRenderer: {Name: "Renderer", Needs: domain.CapVideo, MaxAttempts: 2, Description: "Renders a take from the shot and its reference pictures.",
