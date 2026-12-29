@@ -212,7 +212,7 @@ func (t *T) Claim() (*domain.Job, error) {
 	if p, err := t.QueuePaused(); err != nil || p {
 		return nil, err
 	}
-	js, err := all(t, scanJob, `SELECT `+jobCols+` FROM jobs WHERE status='ready' AND (run_after IS NULL OR run_after<=?) ORDER BY priority DESC, seq`, now())
+	js, err := all(t, scanJob, `SELECT `+jobCols+` FROM jobs WHERE status='ready' AND (run_after IS NULL OR run_after<=?) ORDER BY priority DESC, external_id='', seq`, now())
 	if err != nil {
 		return nil, err
 	}
