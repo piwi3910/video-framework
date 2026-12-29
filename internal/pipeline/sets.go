@@ -425,7 +425,10 @@ func (p *Pipeline) BuildSet(t *store.T, itemID, note string, w When) (domain.Job
 	return t.Enqueue(store.NewJob{ProjectID: i.ProjectID, ItemID: itemID, Type: "set_build", Agent: domain.RoleSetBuilder, Title: "Build set: " + i.Name, Priority: w.Priority, RunAfter: w.RunAfter, Input: setInput{strings.TrimSpace(note)}})
 }
 
-const maxSetPictures = 4
+const (
+	maxSetPictures = 4
+	setTries       = 6 // each takes seconds, and most refusals are one object a little too far
+)
 
 func (p *Pipeline) buildSet(ctx context.Context, r queue.Run) (res queue.Result, err error) {
 	l, err := p.load(ctx, r.Job)
@@ -481,8 +484,8 @@ func (p *Pipeline) buildSet(ctx context.Context, r queue.Run) (res queue.Result,
 		}
 		_, err = p.askSets(ctx, l.project.ID, adapter.SetRequest{Action: adapter.SetCheck, Set: set})
 		var bad domain.BadInput
-		if errors.As(err, &bad) && try == 1 { // one more chance, with the reason
-			ask = fmt.Sprintf("%s\nYour last answer was refused: %s\nSend the whole set again with this fixed. The refused answer:\n%s\n", q.String(), bad.Msg, set)
+		if errors.As(err, &bad) && try < setTries { // another chance, with the reason
+			ask = fmt.Sprintf("%s\nYour last answer was refused: %s\nSend the whole set again. Move or resize that object so it fits, or leave it out if it isn't needed. The refused answer:\n%s\n", q.String(), bad.Msg, set)
 			continue
 		}
 		if err != nil {

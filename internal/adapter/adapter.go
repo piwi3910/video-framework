@@ -182,7 +182,8 @@ func (OpenAI) Chat(ctx context.Context, m domain.Model, r ChatRequest) (json.Raw
 		return nil, fmt.Errorf("%s sent no answer", m.Name)
 	}
 	if out.Choices[0].FinishReason == "length" {
-		return nil, fmt.Errorf("%s ran out of room before it finished its answer", m.Name)
+		s := out.Choices[0].Message.Content
+		return nil, fmt.Errorf("%s ran out of room before it finished its answer. It ended with: %s", m.Name, s[max(0, len(s)-200):])
 	}
 	return extractJSON(out.Choices[0].Message.Content)
 }

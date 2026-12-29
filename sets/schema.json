@@ -35,7 +35,7 @@
    }
   },
   "objects": {
-   "type": "array", "maxItems": 60,
+   "type": "array", "maxItems": 30,
    "items": {
     "type": "object", "additionalProperties": false,
     "required": ["name", "shape", "at", "size", "color"],
@@ -79,7 +79,7 @@
    }
   },
   "marks": {
-   "type": "array", "minItems": 1, "maxItems": 20, "description": "Places where an actor can stand or sit",
+   "type": "array", "minItems": 1, "maxItems": 8, "description": "Places where an actor can stand or sit",
    "items": {
     "type": "object", "additionalProperties": false,
     "required": ["name", "at", "look_at", "pose"],
