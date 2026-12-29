@@ -1,7 +1,6 @@
 // A small in-memory server for tests. It never reaches the shipped bundle.
 import type {
-  Agent, AgentOverride, AssetFile, Episode, Export, FileRole, ItemKind, ItemVersion, Job, LibraryItem, Message, Model, Music, Pool, Project, Scene, SetCode, Shot, Take,
-} from '../api/types';
+  Agent, AgentOverride, AssetFile, Episode, Export, FileRole, ItemKind, ItemVersion, Job, LibraryItem, Message, Model, Music, Pool, Project, Scene, SetCode, Shot, Take, Backup, PostingState } from '../api/types';
 
 const T0 = '2026-12-29T10:00:00Z';
 const at = (minutes: number) => new Date(Date.parse(T0) + minutes * 60_000).toISOString();
@@ -122,6 +121,8 @@ export function createMockDb() {
     ] as Agent[],
     overrides: [] as AgentOverride[],
     messages: [] as Message[],
+    backup: { on: true, running: false, at: at(0), files: 147, bytes: 471859200, error: '' } as Backup,
+    posting: { posting: null, job: null } as PostingState,
     paused: false,
   };
 }
@@ -247,6 +248,15 @@ export function handle(db: MockDb, method: string, url: string, body: any): Answ
       return ok({ paused: db.paused, counts, pools: db.pools });
     }
     case 'POST queue/:id': db.paused = id === 'pause'; return handle(db, 'GET', '/api/queue', undefined);
+    case 'GET moves': return ok([{ name: 'Push in', group: 'Closer or wider', use: 'A thought lands', framing: 'Medium shot at eye level', camera: "The camera pushes in toward the person's face", seconds: 3 }]);
+    case 'GET backup': return ok(db.backup);
+    case 'POST backup': db.backup.running = true; return ok(db.backup, 202);
+    case 'POST items/:id/generate': return ok(db.jobs[0], 201);
+    case 'POST items/:id/sheet': return ok([db.jobs[0]], 201);
+    case 'GET episodes/:id/posting': return ok(db.posting);
+    case 'POST episodes/:id/posting': return ok(db.jobs[0], 201);
+    case 'POST episodes/:id/plan': return ok(db.jobs[0], 201);
+    case 'PATCH pools/:id': return ok(Object.assign(one(db.pools)!, body));
     case 'GET pools': return ok(db.pools);
     case 'GET models': return ok(db.models);
     case 'POST models/:id/test': return ok({ ok: true, detail: 'The model answered.', ms: 820 });

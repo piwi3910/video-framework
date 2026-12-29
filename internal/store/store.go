@@ -61,6 +61,7 @@ var migrations = []string{
 	ALTER TABLE exports ADD COLUMN music_id TEXT NOT NULL DEFAULT ''`,
 	`CREATE TABLE music(id TEXT PRIMARY KEY, episode_id TEXT NOT NULL REFERENCES episodes(id), job_id TEXT NOT NULL REFERENCES jobs(id), number INTEGER NOT NULL, brief TEXT NOT NULL, caption TEXT NOT NULL DEFAULT '', seconds REAL NOT NULL, media_id TEXT REFERENCES files(id), chosen INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, UNIQUE(episode_id, number))`,
 	`ALTER TABLE pools ADD COLUMN problem TEXT NOT NULL DEFAULT ''`,
+	`CREATE TABLE postings(episode_id TEXT PRIMARY KEY REFERENCES episodes(id), data TEXT NOT NULL, cover_id TEXT REFERENCES files(id), titled_id TEXT REFERENCES files(id), created_at TEXT NOT NULL)`,
 }
 
 func migrate(db *sql.DB) error {

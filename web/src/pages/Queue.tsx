@@ -8,7 +8,7 @@ import { keys } from '../api/keys';
 import type { ID, Job, JobStatus, Pool } from '../api/types';
 import { Alert, Button, EmptyState, Meter, Select, Table } from '../azrty';
 import { Load, Page, Section, StatusBadge } from '../ui/common';
-import { ago, DASH, dateTime } from '../ui/format';
+import { ago, DASH, dateTime, fileSize, plural } from '../ui/format';
 import { ALL_JOB_STATUSES, JOB_STATUS } from '../ui/labels';
 import { JobButtons, JobDrawer, JobProgress, jobTiming } from './jobs';
 
@@ -30,6 +30,23 @@ function PoolCard({ pool }: { pool: Pool }) {
         </Alert>
       )}
     </div>
+  );
+}
+
+function BackupCard() {
+  const backup = useQuery({ queryKey: keys.backup, queryFn: api.backup, refetchInterval: (query) => (query.state.data?.running ? 2000 : 60_000) });
+  const now = useAction(api.backupNow, { stale: [keys.backup], done: 'Backup started' });
+  const b = backup.data;
+  if (!b) return null;
+  return (
+    <Section title="Backup" actions={b.on && <Button size="sm" variant="secondary" icon="save" disabled={b.running || now.isPending} onClick={() => now.mutate(undefined)}>{b.running ? 'Backing up' : 'Back up now'}</Button>}>
+      {b.error && <Alert tone="bad" title="The last backup failed">{b.error}</Alert>}
+      <p className="st-text muted">
+        {!b.on ? 'Backups are off. Start the server with a backup folder on another disk.'
+          : b.at ? `Every night at 4. The last good one was ${ago(b.at)}: ${plural(b.files, 'file')}, ${fileSize(b.bytes)}, checked after copying.`
+            : 'Every night at 4. The first one starts within a minute.'}
+      </p>
+    </Section>
   );
 }
 
@@ -73,6 +90,7 @@ export default function Queue() {
                 ? <EmptyState icon="server" title="No pools yet" description="Jobs need a pool with free slots. Add one under Agents and models." />
                 : <div className="st-grid st-grid--pools">{state.pools.map((pool) => <PoolCard key={pool.id} pool={pool} />)}</div>}
             </Section>
+            <BackupCard />
           </>
         )}
       </Load>

@@ -208,6 +208,8 @@ var AgentDefaults = map[string]domain.Agent{
 		Instructions: ""},
 	domain.RoleVoice: {Name: "Voice", Needs: domain.CapAudio, MaxAttempts: 3, Description: "Speaks the lines in each character's voice before the picture is made, so lips follow a clean recording. Without a model, the renderer makes the voices itself.",
 		Instructions: ""},
+	domain.RoleVoiceDesign: {Name: "Voice designer", Needs: domain.CapAudio, MaxAttempts: 3, Description: "Makes a voice from its description in the library. You hear it first; the Voice agent then copies it for every line. Without a model, you upload a sound file for each voice.",
+		Instructions: ""},
 	domain.RoleSound: {Name: "Sound", Needs: domain.CapAudio, MaxAttempts: 2, Description: "Watches a finished final take and makes the sound of everything that moves in it. Recorded lines are laid over it. Without a model, speaking shots only have the voice.",
 		Instructions: ""},
 	domain.RoleUpscaler: {Name: "Upscaler", Needs: domain.CapVideo, MaxAttempts: 2, Description: "Brings an approved take to full export size. Without a model, the export enlarges it without adding detail.",
@@ -230,7 +232,7 @@ var AgentDefaults = map[string]domain.Agent{
 		Instructions: ""},
 }
 
-var AgentOrder = []string{domain.RoleWriter, domain.RoleCasting, domain.RoleVoice, domain.RoleSound, domain.RoleDrafter, domain.RoleRenderer, domain.RoleReviewer, domain.RoleRuleChecker, domain.RoleChecker, domain.RoleRepair, domain.RoleUpscaler, domain.RoleSetBuilder, domain.RoleSetRenderer, domain.RoleComposer, domain.RoleChat}
+var AgentOrder = []string{domain.RoleWriter, domain.RoleCasting, domain.RoleVoiceDesign, domain.RoleVoice, domain.RoleSound, domain.RoleDrafter, domain.RoleRenderer, domain.RoleReviewer, domain.RoleRuleChecker, domain.RoleChecker, domain.RoleRepair, domain.RoleUpscaler, domain.RoleSetBuilder, domain.RoleSetRenderer, domain.RoleComposer, domain.RoleChat}
 
 func (t *T) Agent(role string) (domain.Agent, error) {
 	a, ok := AgentDefaults[role]

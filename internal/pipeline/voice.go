@@ -46,7 +46,6 @@ func sampleOf(refs []RefItem, character string) (f *domain.AssetFile, says strin
 						says = strings.Trim(strings.TrimSpace(s[len(sampleSays):]), `"`)
 					}
 				}
-				break
 			}
 		}
 	}

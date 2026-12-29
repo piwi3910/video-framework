@@ -159,6 +159,15 @@ func New(s *store.Store, q *queue.Queue, p *pipeline.Pipeline, web fs.FS) http.H
 		return p.Generate(t, id(r), in.Role, in.Prompt, in.When)
 	})
 
+	handle(a, "GET /api/moves", ok, func(t *store.T, r R) ([]pipeline.Move, error) { return pipeline.Moves, nil })
+	handle(a, "POST /api/items/{id}/sheet", made, func(t *store.T, r R) ([]domain.Job, error) {
+		var w pipeline.When
+		if err := body(r, &w); err != nil {
+			return nil, err
+		}
+		return p.Sheet(t, id(r), w)
+	})
+
 	handle(a, "GET /api/projects/{id}/episodes", ok, func(t *store.T, r R) ([]domain.Episode, error) { return t.Episodes(id(r)) })
 	handle(a, "POST /api/projects/{id}/episodes", made, func(t *store.T, r R) (x domain.Episode, err error) {
 		if err = body(r, &x); err != nil {
@@ -416,6 +425,7 @@ func New(s *store.Store, q *queue.Queue, p *pipeline.Pipeline, web fs.FS) http.H
 	a.chatRoutes()
 	a.setRoutes()
 	a.mu.HandleFunc("GET /api/files/{id}", a.file)
+	a.backupRoutes()
 	a.mu.HandleFunc("GET /api/events", a.events)
 	a.mu.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) { reply(w, 0, nil, domain.ErrNotFound) })
 	a.mu.Handle("/", spa(web))

@@ -80,6 +80,30 @@ type Episode struct {
 	Synopsis  string `json:"synopsis"`
 }
 
+// Posting is what an episode needs to go online.
+type Posting struct {
+	EpisodeID   string     `json:"episode_id"`
+	Titles      []string   `json:"titles"`
+	Description string     `json:"description"`
+	TikTok      string     `json:"tiktok"`
+	Instagram   string     `json:"instagram"`
+	Hashtags    []string   `json:"hashtags"`
+	CoverText   string     `json:"cover_text"`
+	Cover       *AssetFile `json:"cover"`
+	Titled      *AssetFile `json:"titled"` // the cover with its words
+	CreatedAt   time.Time  `json:"created_at"`
+}
+
+// Backup says how the second copy of everything is doing.
+type Backup struct {
+	On      bool       `json:"on"`
+	Running bool       `json:"running"`
+	At      *time.Time `json:"at"` // the last good one
+	Files   int        `json:"files"`
+	Bytes   int64      `json:"bytes"`
+	Error   string     `json:"error"` // of the last try
+}
+
 type Scene struct {
 	ID          string `json:"id"`
 	EpisodeID   string `json:"episode_id"`
@@ -301,6 +325,7 @@ const (
 	RoleChat        = "chat"
 	RoleVoice       = "voice"
 	RoleSound       = "sound"
+	RoleVoiceDesign = "voice_designer"
 	RoleUpscaler    = "upscaler"
 	RoleSetBuilder  = "set_builder"
 	RoleSetRenderer = "set_renderer"

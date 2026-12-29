@@ -113,6 +113,11 @@ func (f Fake) Chat(ctx context.Context, m domain.Model, r ChatRequest) (json.Raw
 	case domain.RoleRepair:
 		out = map[string]any{"field": "framing", "value": "Close-up at eye level, hands resting on the table", "why": "Keeps both hands still and in view."}
 	case domain.RoleChat:
+		if strings.Contains(r.User, "cover_frame") {
+			out = map[string]any{"titles": []string{"Who sat in her chair?", "The coat is still wet", "He was here a minute ago"}, "description": "Somebody came back. What would you do?", "tiktok": "She told everybody he was dead.", "instagram": "Look at the coat.",
+				"hashtags": []string{"shortdrama", "#mystery", "#brother s"}, "cover_text": "He came back", "cover_frame": len(r.Images)}
+			break
+		}
 		c := []any{}
 		if m := shotLine.FindStringSubmatch(r.User); m != nil {
 			c = append(c, map[string]any{"op": "edit_shot", "shot": m[1], "field": "framing", "value": "Close-up at eye level"})

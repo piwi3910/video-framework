@@ -158,6 +158,12 @@ export const api = {
   queue: () => get<T.QueueState>('/queue'),
   setQueuePaused: (paused: boolean) => post<T.QueueState>(paused ? '/queue/pause' : '/queue/resume'),
 
+  posting: (episodeId: T.ID) => get<T.PostingState>(`/episodes/${episodeId}/posting`),
+  makePosting: (episodeId: T.ID, body: RunOptions = {}) => post<T.Job>(`/episodes/${episodeId}/posting`, body),
+  backup: () => get<T.Backup>('/backup'),
+  backupNow: () => post<T.Backup>('/backup', {}),
+  moves: () => get<T.Move[]>('/moves'),
+  makeSheet: (id: T.ID, body: RunOptions = {}) => post<T.Job[]>(`/items/${id}/sheet`, body),
   pools: () => get<T.Pool[]>('/pools'),
   createPool: (body: PoolInput) => post<T.Pool>('/pools', body),
   updatePool: (id: T.ID, body: Partial<PoolInput> & { problem?: string }) => patch<T.Pool>(`/pools/${id}`, body),

@@ -51,6 +51,10 @@ export interface Job { id: ID; project_id: ID; shot_id: ID | null; take_id: ID |
 
 export type Capability = 'text' | 'vision' | 'image' | 'video' | 'audio' | 'music' | 'measure' | 'set';
 /** A place work runs. slots = how many jobs it takes at once. */
+export interface Posting { episode_id: ID; titles: string[]; description: string; tiktok: string; instagram: string; hashtags: string[]; cover_text: string; cover: AssetFile | null; titled: AssetFile | null; created_at: Time }
+export interface PostingState { posting: Posting | null; job: Job | null }
+export interface Backup { on: boolean; running: boolean; at: Time | null; files: number; bytes: number; error: string }
+export interface Move { name: string; group: string; use: string; framing: string; camera: string; action?: string; seconds: number }
 export interface Pool { id: ID; name: string; slots: number; running: number; loaded_model_id: ID | null; problem?: string }
 export interface Model { id: ID; name: string; adapter: 'openai' | 'comfyui' | 'checks' | 'sets' | 'fake'; base_url: string; model: string; capabilities: Capability[]; pool_id: ID; options: Record<string, unknown>; enabled: boolean; /** further places the same model runs */ replicas: Replica[] }
 export interface Replica { pool_id: ID; base_url: string }

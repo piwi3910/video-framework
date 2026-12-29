@@ -137,6 +137,19 @@ function GenerateDialog({ item, onClose }: { item: LibraryItem; onClose: () => v
   );
 }
 
+/** Makes a voice from the description. The words go into the rules of the item, so the copy gets close to it. */
+function VoiceDialog({ item, onClose }: { item: LibraryItem; onClose: () => void }) {
+  const [prompt, setPrompt] = useState('');
+  const make = useAction(() => api.generatePicture(item.id, { role: 'audio', ...(prompt.trim() ? { prompt: prompt.trim() } : {}) }), { stale: [['jobs'], keys.queue], done: 'Voice queued', shown: true });
+  return (
+    <FormDialog title="Make voice" submitLabel="Make voice" submitIcon="sparkles" description="The voice designer makes a voice from the description of this item. Listen to it, and make another one if it doesn't fit. Each one is different." onSubmit={() => make.mutateAsync(undefined)} onClose={onClose}>
+      <Textarea label="What it says" rows={3} maxLength={400} hint="Optional. About ten seconds in the mood of the character works best" value={prompt} onChange={(e) => setPrompt(e.target.value)} />
+    </FormDialog>
+  );
+}
+
+const SHEETS: Partial<Record<LibraryItem['kind'], string>> = { character: 'Front, side and back', outfit: 'Front, back and detail', prop: 'Whole and detail' };
+
 function Files({ item }: { item: LibraryItem }) {
   const [deleting, setDeleting] = useState<AssetFile | null>(null);
   const [generating, setGenerating] = useState(false);
@@ -147,18 +160,28 @@ function Files({ item }: { item: LibraryItem }) {
   const own = (jobs.data ?? []).filter((job) => job.item_id === item.id && job.type !== 'set_build');
   const shown = own.filter((job, index) => isActive(job) || (index === 0 && job.status === 'failed'));
 
+  const [voicing, setVoicing] = useState(false);
+  const sheet = useAction(() => api.makeSheet(item.id), { stale: [['jobs'], keys.queue], done: 'The missing views are queued' });
+
   const roles = [...KINDS[item.kind].roles];
   for (const file of item.latest.files) if (!roles.includes(file.role)) roles.push(file.role);
   return (
     <Section
       title="Files" meta={<span>Version {item.latest.number}</span>}
-      actions={!isAudioKind(item.kind) && <Button variant="secondary" icon="sparkles" onClick={() => setGenerating(true)}>Generate picture</Button>}
+      actions={(
+        <>
+          {item.kind === 'voice' && <Button variant="secondary" icon="sparkles" onClick={() => setVoicing(true)}>Make voice</Button>}
+          {SHEETS[item.kind] && <Button variant="secondary" icon="layout-grid" title={`${SHEETS[item.kind]}, each made from the pictures before it`} disabled={sheet.isPending || !item.latest.description} onClick={() => sheet.mutate(undefined)}>Make sheet</Button>}
+          {!isAudioKind(item.kind) && <Button variant="secondary" icon="sparkles" onClick={() => setGenerating(true)}>Generate picture</Button>}
+        </>
+      )}
     >
       {jobs.isError && <ErrorNote error={jobs.error} title="Picture jobs could not be loaded" onRetry={() => void jobs.refetch()} />}
       {shown.length > 0 && <JobChain jobs={shown} />}
       <ul className="st-grid st-grid--roles">
         {roles.map((role) => <RoleSlot key={role} item={item} role={role} files={item.latest.files.filter((file) => file.role === role)} onDelete={setDeleting} />)}
       </ul>
+      {voicing && <VoiceDialog item={item} onClose={() => setVoicing(false)} />}
       {generating && <GenerateDialog item={item} onClose={() => setGenerating(false)} />}
       {deleting && (
         <FormDialog

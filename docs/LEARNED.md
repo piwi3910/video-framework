@@ -28,6 +28,6 @@ Read: minimax-h3.com, buzzy.now, fal.ai and mage.space. They agree with the six 
 
 - The look comes first, before `[Shot 1]`, and starts with the kind of picture ("Live-action, cinematic").
 - One take says "One continuous shot with no cuts". Exclusions are plain sentences at the end: no subtitles, text or watermarks, and no over-smoothed skin.
-- Each cut shows something new. A camera move has a size and a speed. The last cut says in what position it ends.
+- Each cut shows something new. A camera move is said in plain words: shotsmith measured that "small" does nothing, and that "large" and "fast" spoil the move. The last cut says in what position it ends.
 - Magic is written as something physical.
 - Next to take over: the tested camera moves of loopforge0/shotsmith as a list to pick from, and shisa84/ComfyUI-H3LookSheets, which makes front and back views of a person from one photo of the face and one of the clothes.

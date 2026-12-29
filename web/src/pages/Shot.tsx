@@ -5,7 +5,7 @@ import { api } from '../api/client';
 import type { ShotInput } from '../api/client';
 import { useAction, useEpisodes, useItems, useProject } from '../api/hooks';
 import { keys } from '../api/keys';
-import type { CheckOutput, Cut, DialogueLine, Finding, ID, LibraryItem, Shot, Take } from '../api/types';
+import type { CheckOutput, Cut, DialogueLine, Finding, ID, LibraryItem, Move, Shot, Take } from '../api/types';
 import { Alert, Badge, Button, Checkbox, CodeBlock, EmptyState, IconButton, Input, Select, Textarea } from '../azrty';
 import { ErrorNote, Load, Media, Page, Section, StatusBadge, UnsavedGuard, useDraft } from '../ui/common';
 import { ago, plural } from '../ui/format';
@@ -147,6 +147,19 @@ function TakeCard({ shot, take }: { shot: Shot; take: Take }) {
   );
 }
 
+/** Fills in the wording of a camera move that is known to work. What the user wrote about the framing stays. */
+function MovePicker({ label, onPick }: { label: string; onPick: (move: Move) => void }) {
+  const moves = useQuery({ queryKey: keys.moves, queryFn: api.moves, staleTime: Infinity });
+  if (!moves.data?.length) return null;
+  return (
+    <Select
+      label={label} hint="Wording that works on this video model" value=""
+      options={[{ value: '', label: 'Choose a move' }, ...moves.data.map((move) => ({ value: move.name, label: `${move.group}: ${move.name} (${move.use.toLowerCase()})` }))]}
+      onChange={(e) => { const move = moves.data.find((m) => m.name === e.target.value); if (move) onPick(move); }}
+    />
+  );
+}
+
 function SpecEditor({ projectId, shot, onDirty }: { projectId: ID; shot: Shot; onDirty: (dirty: boolean) => void }) {
   const items = useItems(projectId);
   const draft = useDraft({ title: shot.title, ...shot.spec, dialogue: shot.spec.dialogue ?? [], cuts: shot.spec.cuts ?? [], duration_s: String(shot.spec.duration_s) });
@@ -191,6 +204,7 @@ function SpecEditor({ projectId, shot, onDirty }: { projectId: ID; shot: Shot; o
         <div className="st-pair">
           {!cutting && <Input label="Framing" placeholder="Medium close-up" value={value.framing} onChange={(e) => draft.set({ framing: e.target.value })} />}
           {!cutting && <Input label="Camera" placeholder="Slow push in" value={value.camera} onChange={(e) => draft.set({ camera: e.target.value })} />}
+          {!cutting && <MovePicker label="Camera move or effect" onPick={(move) => draft.set({ camera: move.camera, framing: value.framing || move.framing, action: value.action || move.action || '', ...(Number(value.duration_s) < move.seconds ? { duration_s: String(move.seconds) } : {}) })} />}
           <Input label="Sound" placeholder="Rain on glass" value={value.sound} onChange={(e) => draft.set({ sound: e.target.value })} />
           {!cutting && <Input label="Duration in seconds" type="number" min={0.1} step="any" value={value.duration_s} onChange={(e) => draft.set({ duration_s: e.target.value })} />}
         </div>
@@ -207,6 +221,7 @@ function SpecEditor({ projectId, shot, onDirty }: { projectId: ID; shot: Shot; o
               <div className="st-pair">
                 <Input label={`Framing of cut ${index + 1}`} placeholder="Close-up at eye level" value={cut.framing} onChange={(e) => setCut(index, { framing: e.target.value })} />
                 <Input label={`Camera of cut ${index + 1}`} placeholder="Holds still" value={cut.camera} onChange={(e) => setCut(index, { camera: e.target.value })} />
+                <MovePicker label={`Move or effect of cut ${index + 1}`} onPick={(move) => setCut(index, { camera: move.camera, framing: cut.framing || move.framing, action: cut.action || move.action || '', seconds: Math.max(cut.seconds, move.seconds) })} />
                 <Input label={`Seconds of cut ${index + 1}`} type="number" min={1.5} max={10} step={0.5} value={String(cut.seconds)} onChange={(e) => setCut(index, { seconds: Number(e.target.value) })} />
               </div>
             </div>

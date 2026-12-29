@@ -55,6 +55,11 @@ PATCH changes only the fields sent.
 | POST `/jobs/{id}/{pause,resume,cancel,retry}` | | Job. Cancel also cancels the jobs that depend on it |
 | GET `/queue` | | QueueState |
 | POST `/queue/{pause,resume}` | | QueueState. Running jobs finish |
+| POST `/items/{id}/generate` with `role` `audio` | prompt: the words | Job. Makes a voice from the description of a voice item |
+| POST `/items/{id}/sheet` | | Jobs for the views that are missing, each made from the ones before |
+| GET `/moves` | | Camera moves and effects with wording that works |
+| GET, POST `/episodes/{id}/posting` | | `{posting, job}`; texts and covers for YouTube, TikTok and Instagram |
+| GET, POST `/backup`; GET `/backup/db`, `/backup/files` | | The last backup; POST starts one now |
 | GET, POST `/pools`; PATCH, DELETE `/pools/{id}` | name, slots, problem | Pool. `problem` says why a card gets no jobs; set it to "" to use the card again |
 | GET, POST `/models`; PATCH, DELETE `/models/{id}` | Model fields except id | Model |
 | POST `/models/{id}/test` | | `{ok, detail, ms}` |

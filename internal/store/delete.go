@@ -61,7 +61,7 @@ func (t *T) dropFiles(ids []string) error {
 	for _, id := range ids {
 		var path string
 		var uses int
-		err := t.one(`SELECT path, (SELECT COUNT(*) FROM version_files WHERE file_id=?1) + (SELECT COUNT(*) FROM takes WHERE ?1 IN (media_id, voice_id, sound_id, upscaled_id)) + (SELECT COUNT(*) FROM exports WHERE media_id=?1 OR subtitles_id=?1) + (SELECT COUNT(*) FROM music WHERE media_id=?1) FROM files WHERE id=?1`, []any{id}, &path, &uses)
+		err := t.one(`SELECT path, (SELECT COUNT(*) FROM version_files WHERE file_id=?1) + (SELECT COUNT(*) FROM takes WHERE ?1 IN (media_id, voice_id, sound_id, upscaled_id)) + (SELECT COUNT(*) FROM exports WHERE media_id=?1 OR subtitles_id=?1) + (SELECT COUNT(*) FROM music WHERE media_id=?1) + (SELECT COUNT(*) FROM postings WHERE cover_id=?1 OR titled_id=?1) FROM files WHERE id=?1`, []any{id}, &path, &uses)
 		if err != nil {
 			return err
 		}
@@ -225,6 +225,9 @@ func (t *T) DeleteEpisode(id string) error {
 	if err != nil {
 		return err
 	}
+	if err := t.dropPosting(e); err != nil {
+		return err
+	}
 	files := []string{}
 	for _, x := range xs {
 		if x.Status == domain.ExportWorking {
@@ -322,6 +325,7 @@ func (t *T) DeleteProject(id, confirm string) error {
 	if err := t.execAll(id,
 		`DELETE FROM exports WHERE episode_id IN `+eps,
 		`DELETE FROM music WHERE episode_id IN `+eps,
+		`DELETE FROM postings WHERE episode_id IN `+eps,
 		`DELETE FROM takes WHERE shot_id IN `+shs,
 		`DELETE FROM shot_refs WHERE shot_id IN `+shs,
 		`DELETE FROM shots WHERE scene_id IN `+scs,

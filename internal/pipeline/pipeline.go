@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/piwi3910/video-framework/internal/adapter"
+	"github.com/piwi3910/video-framework/internal/backup"
 	"github.com/piwi3910/video-framework/internal/domain"
 	"github.com/piwi3910/video-framework/internal/queue"
 	"github.com/piwi3910/video-framework/internal/store"
@@ -30,14 +31,15 @@ import (
 const MaxRounds = 3
 
 type Pipeline struct {
-	S *store.Store
-	Q *queue.Queue
+	S      *store.Store
+	Q      *queue.Queue
+	Backup *backup.Keeper // nil in tests
 }
 
 func New(s *store.Store, q *queue.Queue) *Pipeline {
-	p := &Pipeline{s, q}
+	p := &Pipeline{S: s, Q: q}
 	q.Handlers = map[string]queue.Handler{
-		"write": p.write, "plan": p.plan, "reference": p.reference, "prompt": p.prompt, "render": p.render,
+		"write": p.write, "plan": p.plan, "reference": p.reference, "voice_sample": p.voiceSample, "posting": p.posting, "prompt": p.prompt, "render": p.render,
 		"review": p.review, "rules": p.rules, "check": p.check, "decide": p.decide, "repair": p.repair,
 		"chat": p.chat, "voice": p.speech, "sound": p.sound, "resound": p.sound, "upscale": p.upscale,
 	}
@@ -52,6 +54,7 @@ type When struct {
 	Priority int        `json:"priority"`
 	RunAfter *time.Time `json:"run_after"`
 	Quality  string     `json:"quality"` // of the takes, final if empty
+	after    []string   // jobs that have to end first
 }
 
 // Quick takes go first: somebody is waiting for them. Finals can run while nobody looks.
@@ -956,6 +959,9 @@ func (p *Pipeline) Generate(t *store.T, itemID, role, prompt string, w When) (do
 	if err != nil {
 		return domain.Job{}, err
 	}
+	if i.Kind == domain.KindVoice && role == "audio" {
+		return p.designVoice(t, i, prompt, w)
+	}
 	if role == "audio" || !slices.Contains(domain.FileRoles, role) {
 		return domain.Job{}, domain.Bad("Choose which picture to make: front, side, back, full, detail or other.")
 	}
@@ -965,12 +971,43 @@ func (p *Pipeline) Generate(t *store.T, itemID, role, prompt string, w When) (do
 	if i.Latest.Description == "" && strings.TrimSpace(prompt) == "" {
 		return domain.Job{}, domain.Bad("Describe %s before you generate a picture.", i.Name)
 	}
-	return t.Enqueue(store.NewJob{ProjectID: i.ProjectID, ItemID: itemID, Type: "reference", Agent: domain.RoleCasting, Title: fmt.Sprintf("Make %s picture: %s", role, i.Name), Priority: w.Priority, RunAfter: w.RunAfter, Input: referenceInput{role, prompt}})
+	return t.Enqueue(store.NewJob{ProjectID: i.ProjectID, ItemID: itemID, Type: "reference", Agent: domain.RoleCasting, Title: fmt.Sprintf("Make %s picture: %s", role, i.Name), Priority: w.Priority, RunAfter: w.RunAfter, DependsOn: w.after, Input: referenceInput{role, prompt}})
 }
 
 var viewText = map[string]string{
 	"front": "Front view, chest-up, facing the camera", "side": "Three-quarter view from the side, waist-up", "back": "Seen from behind",
 	"full": "Full-length view, everything from top to bottom in frame", "detail": "Close-up of the most distinctive detail", "other": "Clear overall view",
+}
+
+// Sheet makes the views of a person or their clothes that are still missing. Each one is made from those before it,
+// so the back belongs to the same coat as the front.
+func (p *Pipeline) Sheet(t *store.T, itemID string, w When) ([]domain.Job, error) {
+	i, err := t.Item(itemID)
+	if err != nil {
+		return nil, err
+	}
+	views := map[string][]string{domain.KindCharacter: {"front", "side", "back"}, domain.KindOutfit: {"full", "back", "detail"}, domain.KindProp: {"full", "detail"}}[i.Kind]
+	if views == nil {
+		return nil, domain.Bad("A sheet is for characters, clothes and props.")
+	}
+	jobs := []domain.Job{}
+	for _, v := range views {
+		if slices.ContainsFunc(i.Latest.Files, func(f domain.AssetFile) bool { return f.Role == v }) {
+			continue
+		}
+		if len(jobs) > 0 {
+			w.after = []string{jobs[len(jobs)-1].ID}
+		}
+		j, err := p.Generate(t, itemID, v, "", w)
+		if err != nil {
+			return nil, err
+		}
+		jobs = append(jobs, j)
+	}
+	if len(jobs) == 0 {
+		return nil, domain.Bad("%s already has every view of a sheet.", i.Name)
+	}
+	return jobs, nil
 }
 
 func (p *Pipeline) reference(ctx context.Context, r queue.Run) (res queue.Result, err error) {
@@ -1132,7 +1169,7 @@ func (p *Pipeline) write(ctx context.Context, r queue.Run) (res queue.Result, er
 	}
 	byName, names := map[string]domain.LibraryItem{}, []string{}
 	var q strings.Builder
-	fmt.Fprintf(&q, "%s\n\nProject: %s\n%s\n\nScene: %s\n%s\n\nLibrary items you can use:\n", writeRules, l.project.Name, l.project.Description, scene.Title, scene.Description)
+	fmt.Fprintf(&q, "%s\n\n%s\nProject: %s\n%s\n\nScene: %s\n%s\n\nLibrary items you can use:\n", writeRules, moveList(), l.project.Name, l.project.Description, scene.Title, scene.Description)
 	for _, i := range items {
 		n := i.Name
 		if _, dup := byName[strings.ToLower(n)]; dup { // names are unique per kind only

@@ -1,6 +1,6 @@
 # Runs the studio on one machine with several GPUs. Everything it needs is under one folder on that machine.
 # Set replicas and the GPU resource name for your hardware, then: kubectl apply -f deploy/k8s.yaml
-# The app has no login. Put access control in front of the studio service before you expose it.
+# The app has no login: everybody who reaches the ingress can use it. Keep it inside your own network.
 apiVersion: v1
 kind: Namespace
 metadata: {name: studio}
@@ -65,8 +65,10 @@ spec:
         # Keys for model servers. A model names its variable in options.api_key_env.
         envFrom: [{secretRef: {name: studio-llm-key, optional: true}}]
         resources: {requests: {cpu: "1", memory: 512Mi}, limits: {cpu: "16", memory: 8Gi}}
-        volumeMounts: [{name: studio, mountPath: /studio}]
-      volumes: [{name: studio, hostPath: {path: /data/studio, type: Directory}}]
+        volumeMounts: [{name: studio, mountPath: /studio}, {name: backup, mountPath: /backup}]
+      volumes:
+      - {name: studio, hostPath: {path: /data/studio, type: Directory}}
+      - {name: backup, hostPath: {path: /var/backups/studio, type: DirectoryOrCreate}} # not on the disk of /data
 ---
 # ComfyUI can run any workflow it is sent, so only the studio may talk to it.
 apiVersion: networking.k8s.io/v1

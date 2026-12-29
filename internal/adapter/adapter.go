@@ -47,6 +47,7 @@ type MediaRequest struct {
 	Audio         []Blob
 	Videos        []Blob
 	Speech        *Blob  // spoken lines for the lips to follow. The clip keeps this sound
+	Voice         string // for speech: a description of the voice to invent
 	Says          string // for speech: what the voice sample in Audio says
 	Language      string
 }
@@ -209,7 +210,9 @@ func (OpenAI) Media(ctx context.Context, m domain.Model, r MediaRequest, _ strin
 	ctx, stop := context.WithTimeout(ctx, time.Duration(optFloat(m, "timeout_s", 120))*time.Second)
 	defer stop()
 	body := map[string]any{"model": m.Model, "input": r.Prompt, "language": r.Language, "seed": r.Seed & 0x7fffffff, "response_format": "wav"}
-	if len(r.Audio) > 0 {
+	if r.Voice != "" {
+		body["task_type"], body["instructions"] = "VoiceDesign", r.Voice
+	} else if len(r.Audio) > 0 {
 		body["task_type"] = "Base"
 		body["ref_audio"] = "data:" + r.Audio[0].Mime + ";base64," + base64.StdEncoding.EncodeToString(r.Audio[0].Data)
 		if r.Says != "" {

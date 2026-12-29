@@ -15,6 +15,7 @@ import { FormDialog } from '../ui/overlay';
 import { NOW, RunDialog, ScheduleFields, toRunOptions } from '../ui/schedule';
 import { ExportSection } from './Exports';
 import { MusicSection } from './Music';
+import { PostingSection } from './Posting';
 import { EpisodeDialog } from './Project';
 
 function SceneDialog({ episodeId, scene, onClose }: { episodeId: ID; scene?: Scene; onClose: () => void }) {
@@ -187,7 +188,7 @@ export default function Episode() {
           : (
             <>
               {episode.synopsis && <p className="st-text">{episode.synopsis}</p>}
-              {scenes.data && scenes.data.length > 0 && <><ExportSection episodeId={episodeId} /><MusicSection episodeId={episodeId} /></>}
+              {scenes.data && scenes.data.length > 0 && <><ExportSection episodeId={episodeId} /><MusicSection episodeId={episodeId} /><PostingSection episodeId={episodeId} /></>}
               <Load query={scenes}>
                 {(list) => list.length === 0
                   ? <EmptyState icon="clapperboard" title="No scenes yet" description="Give the writer an idea, or add scenes yourself." action={<span className="st-inline"><Button icon="sparkles" onClick={() => setDialog('plan')}>Plan from an idea</Button><Button variant="secondary" icon="plus" onClick={() => setDialog('scene')}>Add scene</Button></span>} />

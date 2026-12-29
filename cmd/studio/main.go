@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/piwi3910/video-framework/internal/api"
+	"github.com/piwi3910/video-framework/internal/backup"
 	"github.com/piwi3910/video-framework/internal/pipeline"
 	"github.com/piwi3910/video-framework/internal/queue"
 	"github.com/piwi3910/video-framework/internal/store"
@@ -31,6 +32,7 @@ func run() error {
 	addr := flag.String("addr", "127.0.0.1:8080", "address to listen on; there is no login, so keep it private")
 	data := flag.String("data", "data", "folder for the database and all project files")
 	web := flag.String("web", "web/dist", "folder with the built GUI")
+	safe := flag.String("backup", "", "folder on another disk for a nightly copy of the database and all project files")
 	flag.Parse()
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -50,6 +52,10 @@ func run() error {
 	}
 	q := queue.New(s)
 	p := pipeline.New(s, q)
+	p.Backup = backup.New(s, *safe)
+	if *safe != "" {
+		go p.Backup.Nightly(ctx)
+	}
 	var gui fs.FS = os.DirFS(*web)
 	srv := &http.Server{Handler: api.New(s, q, p, gui), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
 

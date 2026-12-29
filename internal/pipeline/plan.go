@@ -326,8 +326,15 @@ func (p *Pipeline) applyPlan(t *store.T, e domain.Episode, o outline, out map[st
 		if _, err = item(domain.KindOutfit, c.Name+"'s clothes", &id, c.Clothes, "full"); err != nil {
 			return err
 		}
-		if _, err = item(domain.KindVoice, c.Name+"'s voice", &id, c.Voice, ""); err != nil {
+		if id, err = item(domain.KindVoice, c.Name+"'s voice", &id, c.Voice, ""); err != nil {
 			return err
+		}
+		if a, err := t.AgentFor(e.ProjectID, domain.RoleVoiceDesign); err != nil {
+			return err
+		} else if a.ModelID != nil {
+			if _, err := p.Generate(t, id, "audio", "", When{}); err != nil {
+				return err
+			}
 		}
 	}
 	for _, x := range o.Places {
@@ -371,7 +378,7 @@ const writeRules = `Write shots. A shot is one clip of 6 to 14 seconds that the 
 - An important action gets a cut of its own, close on the hands or the object.
 - Each cut shows something new: another person, object, side or moment. To come closer to the same thing, let the camera push in within the cut.
 - framing: size and angle, the lens, and where the person is in the picture, such as "Close-up at eye level, 85 mm lens, background out of focus, she is on the left and looks right". Keep people on their own side of the picture during a scene.
-- camera: one movement or none, with its size and speed, such as "pushes in slightly at slow speed". Holding still, or a very slight handheld sway, is the normal case.
+- camera: one movement or none, in plain words, such as "The camera pushes in toward her face". Leave out how far and how fast. Holding still, or slightly handheld, is the normal case.
 - action: one thing that is finished within the cut. Describe bodies, not feelings: a jaw tightens, shoulders drop, fingers close around a cup. Say only what is there, never what is missing. In the last cut, say in what position it ends.
 - Magic and other effects are physical: say where the light starts, what it touches, how it moves dust, hair, cloth or flames, and what the person does because of it. One effect in a cut.
 - Never have three people in one cut.
