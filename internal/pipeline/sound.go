@@ -17,10 +17,11 @@ import (
 
 // How loud the room is. Under speech it stays far enough down that every word is clear.
 const (
-	roomLUFS   = -24.0
-	roomUnder  = -34.0
-	roomRaise  = 12.0 // dB at most: more would only bring up noise
-	soundFrame = 32   // the picture of a sound render is thrown away, so it is as small as it can be
+	roomLUFS     = -24.0
+	roomUnder    = -34.0
+	roomRaise    = 12.0 // dB at most: more would only bring up noise
+	upscaleShare = 0.5
+	soundFrame   = 32 // the picture of a sound render is thrown away, so it is as small as it can be
 )
 
 // soundPrompt describes only what is heard besides voices. A prompt that mentions speech gets speech.
@@ -206,9 +207,12 @@ func (p *Pipeline) upscale(ctx context.Context, r queue.Run) (res queue.Result, 
 	if now.frames != was.frames {
 		return res, fmt.Errorf("the upscaled video has %d frames instead of %d", now.frames, was.frames)
 	}
-	// The model only sees pictures, so the sound comes from the take, unchanged.
+	// At this small a step the model draws skin and cloth too harshly, so only half of its detail is used.
+	// It only sees pictures: the sound comes from the take, unchanged.
+	size := fmt.Sprintf("%d:%d", now.srcW, now.srcH)
+	mix := fmt.Sprintf("[1:v:0]scale=%s:force_original_aspect_ratio=increase:flags=lanczos,crop=%s,setsar=1,format=yuv420p[was];[0:v:0]setsar=1,format=yuv420p[now];[now][was]blend=all_mode=normal:all_opacity=%g[v]", size, size, upscaleShare)
 	if err = run(ctx, "ffmpeg", "-v", "error", "-nostdin", "-y", "-protocol_whitelist", "file", "-i", "file:"+raw, "-i", "file:"+p.S.Abs(*l.take.Media),
-		"-map", "0:v:0", "-map", "1:a:0?", "-c", "copy", "-movflags", "+faststart", out); err != nil {
+		"-filter_complex", mix, "-map", "[v]", "-map", "1:a:0?", "-c:v", "libx264", "-preset", "medium", "-crf", "14", "-c:a", "copy", "-movflags", "+faststart", out); err != nil {
 		return
 	}
 	f, err := os.Open(out)

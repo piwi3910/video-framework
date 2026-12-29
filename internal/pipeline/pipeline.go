@@ -260,6 +260,9 @@ func (p *Pipeline) Approve(t *store.T, takeID string) (domain.Shot, error) {
 			return s, err
 		}
 	}
+	if k.Status == domain.TakeApproved {
+		k.Upscaled = nil // approving it again upscales it again
+	}
 	k.Status = domain.TakeApproved
 	if err := t.SaveTake(k); err != nil {
 		return s, err
