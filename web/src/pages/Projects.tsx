@@ -12,18 +12,16 @@ import { ago, DASH } from '../ui/format';
 import { FormDialog } from '../ui/overlay';
 
 const ASPECTS = [
-  { value: '9:16', label: '9:16 portrait' },
-  { value: '16:9', label: '16:9 landscape' },
+  { value: '9:16', label: '9:16 for Shorts, TikTok and Reels' },
+  { value: '16:9', label: '16:9 for normal YouTube videos' },
   { value: '1:1', label: '1:1 square' },
-  { value: '4:3', label: '4:3 classic' },
-  { value: '2.39:1', label: '2.39:1 wide' },
 ];
 
 export function ProjectDialog({ project, onClose }: { project?: Project; onClose: () => void }) {
   const navigate = useNavigate();
   const [form, setForm] = useState({
     name: project?.name ?? '', description: project?.description ?? '', style: project?.style ?? '',
-    aspect: project?.aspect || '16:9', language: project?.language ?? '',
+    aspect: project?.aspect || '9:16', language: project?.language ?? '',
   });
   const save = useAction((body: ProjectInput) => (project ? api.updateProject(project.id, body) : api.createProject(body)), {
     stale: [keys.projects], done: project ? 'Project saved' : 'Project created', shown: true,

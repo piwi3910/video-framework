@@ -42,7 +42,7 @@ func (t *T) CreateProject(p domain.Project) (domain.Project, error) {
 		return p, domain.Bad("A project needs a name.")
 	}
 	if p.Aspect == "" {
-		p.Aspect = "16:9"
+		p.Aspect = "9:16" // Shorts, TikTok and Reels
 	}
 	if p.Language == "" {
 		p.Language = "English"
@@ -96,6 +96,18 @@ func FrameSize(aspect string) (w, h int, err error) {
 		return 1024, 1024, nil
 	}
 	return 0, 0, domain.Bad("Aspect must be 16:9, 9:16 or 1:1.")
+}
+
+// ExportSize is the size of a finished episode: what YouTube, TikTok and Instagram ask for.
+func ExportSize(aspect string) (w, h int, err error) {
+	switch aspect {
+	case "16:9":
+		return 1920, 1080, nil
+	case "9:16":
+		return 1080, 1920, nil
+	}
+	_, _, err = FrameSize(aspect)
+	return 1080, 1080, err
 }
 
 func scanFile(scan func(...any) error) (f domain.AssetFile, err error) {

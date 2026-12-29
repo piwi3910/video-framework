@@ -936,6 +936,10 @@ func (p *Pipeline) write(ctx context.Context, r queue.Run) (res queue.Result, er
 			fmt.Fprintf(&q, "- %s: %s\n", s.Title, s.Spec.Action)
 		}
 	}
+	if l.project.Aspect == "9:16" {
+		q.WriteString("\nThe film is watched upright on a phone. Frame one person, or two people close together, in the upper two thirds, and prefer medium shots and close-ups. " +
+			"The first shot of an episode shows a face and something at stake within two seconds, and the last shot ends on an open question.\n")
+	}
 	fmt.Fprintf(&q, "\nBrief: %s\n", in.Brief)
 	if in.Shots > 0 {
 		fmt.Fprintf(&q, "Write exactly %d shots.\n", in.Shots)

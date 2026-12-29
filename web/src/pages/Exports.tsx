@@ -38,6 +38,13 @@ function DownloadLink({ file, label }: { file: AssetFile; label: string }) {
   return <a className="az-btn az-btn--secondary az-btn--sm" href={file.url} download={file.name} aria-label={label}><Icon name="download" size={13} />Download</a>;
 }
 
+/** Shorts, TikTok and Reels: 3 minutes is the longest Short, and the longest Reel shown to new viewers. TikTok pays from 1 minute. */
+function lengthNote(seconds: number): string {
+  if (seconds > 180) return 'Longer than 3 minutes, so YouTube will not treat it as a Short and Instagram will not recommend it to new viewers.';
+  if (seconds < 60) return 'Fits Shorts, TikTok and Reels. TikTok only pays for videos of 1 minute or more.';
+  return 'The length fits Shorts, TikTok and Reels.';
+}
+
 function Newest({ item, media }: { item: Export; media: AssetFile }) {
   return (
     <div className="az-card st-export">
@@ -45,6 +52,7 @@ function Newest({ item, media }: { item: Export; media: AssetFile }) {
       <div className="st-export__body">
         <div className="st-inline st-inline--spread"><h3 className="st-card__title">Export {item.number}</h3><DownloadLink file={media} label={`Download export ${item.number}`} /></div>
         <div className="st-meta"><span>{duration(item.duration_s * 1000)}</span><span>{fileSize(media.size)}</span><span>{ago(item.created_at)}</span></div>
+        <p className="muted">{lengthNote(item.duration_s)}</p>
         {item.outdated && <Alert tone="warn" icon="history" title="This export is outdated">The takes of this episode changed after it was made. Export again to use them.</Alert>}
         {item.missing.length > 0 && (
           <Alert tone="warn" title={`${plural(item.missing.length, 'shot')} left out`}>

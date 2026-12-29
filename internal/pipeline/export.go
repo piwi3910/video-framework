@@ -137,7 +137,7 @@ func (p *Pipeline) export(ctx context.Context, r queue.Run) (res queue.Result, e
 	if err != nil {
 		return
 	}
-	w, h, err := store.FrameSize(proj.Aspect)
+	w, h, err := store.ExportSize(proj.Aspect)
 	if err != nil {
 		return
 	}
@@ -235,6 +235,19 @@ type clip struct {
 	matrix  string // how its colours are stored
 	frames  int    // how long it lasts in the export
 	w, h    int
+	srcW    int
+	srcH    int
+}
+
+// fit fills the frame when the shapes nearly match: 768x1344 is a hair wider than 9:16, and black
+// lines at the edge would show. Any other shape keeps its whole picture, with bars.
+func (c clip) fit() string {
+	if c.srcW > 0 && c.srcH > 0 {
+		if r := float64(c.srcW*c.h) / float64(c.srcH*c.w); r > 0.96 && r < 1.04 {
+			return "increase"
+		}
+	}
+	return "decrease"
 }
 
 func (c clip) seconds() float64 { return float64(c.frames) / exportFPS }
@@ -242,7 +255,7 @@ func (c clip) seconds() float64 { return float64(c.frames) / exportFPS }
 func probe(ctx context.Context, path string) (c clip, err error) {
 	c = clip{path: path, matrix: "auto"}
 	var errs bytes.Buffer
-	cmd := exec.CommandContext(ctx, "ffprobe", "-v", "error", "-protocol_whitelist", "file", "-show_entries", "stream=codec_type,duration,color_space:format=duration", "-of", "json", "file:"+path)
+	cmd := exec.CommandContext(ctx, "ffprobe", "-v", "error", "-protocol_whitelist", "file", "-show_entries", "stream=codec_type,duration,color_space,width,height:format=duration", "-of", "json", "file:"+path)
 	cmd.Stderr = &errs
 	b, err := cmd.Output()
 	if err != nil {
@@ -253,6 +266,8 @@ func probe(ctx context.Context, path string) (c clip, err error) {
 			Type     string `json:"codec_type"`
 			Duration string `json:"duration"`
 			Space    string `json:"color_space"`
+			W        int    `json:"width"`
+			H        int    `json:"height"`
 		} `json:"streams"`
 		Format struct {
 			Duration string `json:"duration"`
@@ -268,6 +283,7 @@ func probe(ctx context.Context, path string) (c clip, err error) {
 			c.sound = true
 		case s.Type == "video" && !video:
 			video = true
+			c.srcW, c.srcH = s.W, s.H
 			if s.Duration != "" {
 				length = s.Duration
 			}
@@ -329,9 +345,9 @@ func (c clip) segment(ctx context.Context, gain, out string, progress func(float
 		in = append(in, "-f", "image2", "-pattern_type", "none") // a % in the path is not a pattern
 	}
 	in = append(in, "-protocol_whitelist", "file", "-i", "file:"+c.path)
-	video := fmt.Sprintf("[0:v:0]fps=%d:start_time=0,scale=w=iw*sar:h=ih,setsar=1,scale=%d:%d:force_original_aspect_ratio=decrease:flags=lanczos:in_color_matrix=%s:out_color_matrix=bt709:out_range=tv,"+
-		"pad=%d:%d:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709,tpad=stop=-1:stop_mode=clone,trim=end_frame=%d[v]",
-		exportFPS, c.w, c.h, c.matrix, c.w, c.h, c.frames)
+	video := fmt.Sprintf("[0:v:0]fps=%d:start_time=0,scale=w=iw*sar:h=ih,setsar=1,scale=%d:%d:force_original_aspect_ratio=%s:flags=lanczos:in_color_matrix=%s:out_color_matrix=bt709:out_range=tv,"+
+		"crop=min(iw\\,%d):min(ih\\,%d),pad=%d:%d:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709,tpad=stop=-1:stop_mode=clone,trim=end_frame=%d[v]",
+		exportFPS, c.w, c.h, c.fit(), c.matrix, c.w, c.h, c.w, c.h, c.frames)
 	sound := fmt.Sprintf("anullsrc=r=%d:cl=stereo", exportRate)
 	if c.sound {
 		sound = steadySound + gain + ",apad"

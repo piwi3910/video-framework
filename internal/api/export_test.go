@@ -176,7 +176,7 @@ func TestExportJoinsShotsInOrder(t *testing.T) {
 	var p struct{ Streams []map[string]any }
 	json.Unmarshal(out, &p)
 	v, a := p.Streams[0], p.Streams[1]
-	if v["codec_name"] != "h264" || v["width"] != 1344.0 || v["height"] != 768.0 || v["pix_fmt"] != "yuv420p" || v["r_frame_rate"] != "24/1" || v["avg_frame_rate"] != "24/1" || v["nb_read_packets"] != "228" {
+	if v["codec_name"] != "h264" || v["width"] != 1080.0 || v["height"] != 1920.0 || v["pix_fmt"] != "yuv420p" || v["r_frame_rate"] != "24/1" || v["avg_frame_rate"] != "24/1" || v["nb_read_packets"] != "228" {
 		t.Errorf("video: %v", v)
 	}
 	if a["codec_name"] != "aac" || a["sample_rate"] != "48000" || a["channels"] != 2.0 || !strings.HasPrefix(a["duration"].(string), "9.5") {

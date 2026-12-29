@@ -7,7 +7,7 @@ PATCH changes only the fields sent.
 
 | Method and path | Body | Returns |
 | --- | --- | --- |
-| GET, POST `/projects` | name, description?, style?, aspect?, language? | Project |
+| GET, POST `/projects` | name, description?, style?, aspect? (`9:16` by default, `16:9` or `1:1`), language? | Project |
 | GET, PATCH `/projects/{id}` | same fields | Project |
 | DELETE `/projects/{id}?confirm=<slug>` | | 204. 400 unless `confirm` is the project's slug |
 | GET `/projects/{id}/items?kind=` | | LibraryItem[] |
