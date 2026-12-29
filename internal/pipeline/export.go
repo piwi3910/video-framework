@@ -89,7 +89,7 @@ func (p *Pipeline) Export(t *store.T, episodeID string, o ExportOptions) (x doma
 		if k.Media == nil {
 			return x, domain.Busy("The approved take of %q has no video.", s.Title)
 		}
-		open, err := upscaling(t, s.ShotID, k.ID)
+		open, err := openJobs(t, s.ShotID, k.ID, "upscale", "resound")
 		if err != nil {
 			return x, err
 		}

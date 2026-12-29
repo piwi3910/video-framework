@@ -208,7 +208,7 @@ var AgentDefaults = map[string]domain.Agent{
 		Instructions: ""},
 	domain.RoleVoice: {Name: "Voice", Needs: domain.CapAudio, MaxAttempts: 3, Description: "Speaks the lines in each character's voice before the picture is made, so lips follow a clean recording. Without a model, the renderer makes the voices itself.",
 		Instructions: ""},
-	domain.RoleSound: {Name: "Sound", Needs: domain.CapAudio, MaxAttempts: 2, Description: "Makes the room and everything that moves audible in final takes, under the voice. The picture then follows this sound. Without a model, speaking shots only have the voice.",
+	domain.RoleSound: {Name: "Sound", Needs: domain.CapAudio, MaxAttempts: 2, Description: "Watches a finished final take and makes the sound of everything that moves in it. Recorded lines are laid over it. Without a model, speaking shots only have the voice.",
 		Instructions: ""},
 	domain.RoleUpscaler: {Name: "Upscaler", Needs: domain.CapVideo, MaxAttempts: 2, Description: "Brings an approved take to full export size. Without a model, the export enlarges it without adding detail.",
 		Instructions: ""},

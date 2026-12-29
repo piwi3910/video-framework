@@ -92,21 +92,25 @@ func read(t *testing.T, path string) []byte {
 	return b
 }
 
-func TestAQuietFinalTakeGetsRoomSound(t *testing.T) {
+func TestAFinishedTakeGetsANewSound(t *testing.T) {
 	e := start(t, t.TempDir())
-	shot := e.newShot(e.story().scene.ID, "Quiet")
-	do[any](e, "POST", "/shots/"+shot.ID+"/run", M{"quality": "final"}, 201)
-	eventually(t, "the take is there", func() bool {
-		k := do[domain.Shot](e, "GET", "/shots/"+shot.ID, nil, 200).LatestTake
-		return k != nil && k.Media != nil
-	})
-	k := do[domain.Shot](e, "GET", "/shots/"+shot.ID, nil, 200).LatestTake
-	if k.Sound == nil {
-		t.Fatal("the final take has no sound track")
+	s := e.story()
+	quiet := e.newShot(s.scene.ID, "Quiet")
+	k := e.take(quiet.ID, colour(t, "red", "320x576", 24, 2, 0.5))
+	at, frames := e.path(k.Media), pixel(t, e.path(k.Media), 1)
+	do[domain.Job](e, "POST", "/takes/"+k.ID+"/sound", nil, 201)
+	eventually(t, "the take has its sound", func() bool { k = e.takes(quiet.ID)[0]; return k.Sound != nil })
+	if e.path(k.Media) == at || k.Status != domain.TakePassed || e.shot(quiet.ID).Status != domain.ShotNeedsYou {
+		t.Errorf("take: %+v", k)
 	}
-	out, _ := exec.Command("ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", e.path(k.Sound)).Output()
-	sec, _ := strconv.ParseFloat(strings.TrimSpace(string(out)), 64)
-	if n := sec * 24; math.Abs(n-math.Round(n)) > 0.001 || int(math.Round(n)-5)%17 != 0 {
-		t.Errorf("the track is %g s, which is no valid clip length", sec)
+	eventually(t, "the video without it is in the trash", func() bool { return e.trashed(at) })
+	if got := pixel(t, e.path(k.Media), 1); got != frames {
+		t.Errorf("the picture changed: %v, was %v", got, frames)
 	}
+	out, _ := exec.Command("ffprobe", "-v", "error", "-show_entries", "stream=codec_type,duration", "-of", "csv=p=0", e.path(k.Media)).Output()
+	if !strings.Contains(string(out), "video,2.0") || !strings.Contains(string(out), "audio,2.0") {
+		t.Errorf("streams: %s", out)
+	}
+	// Lines without a recording come from the renderer, and a new sound would lose them.
+	do[any](e, "POST", "/takes/"+e.take(s.shot.ID, colour(t, "red", "320x576", 24, 1, 0.5)).ID+"/sound", nil, 409)
 }

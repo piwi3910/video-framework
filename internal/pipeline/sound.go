@@ -2,12 +2,16 @@ package pipeline
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/piwi3910/video-framework/internal/adapter"
 	"github.com/piwi3910/video-framework/internal/domain"
@@ -15,46 +19,112 @@ import (
 	"github.com/piwi3910/video-framework/internal/store"
 )
 
-// How loud the room is. Under speech it stays far enough down that every word is clear.
+// How loud the sounds of a shot are, in a take. The export levels whole shots.
 const (
-	roomLUFS     = -24.0
-	roomUnder    = -34.0
+	roomLUFS     = -26.0
 	roomRaise    = 12.0 // dB at most: more would only bring up noise
+	hushBefore   = 0.12 // seconds around the lines without other sound: the model mumbles along with moving lips
+	hushAfter    = 0.25
 	upscaleShare = 0.5
-	soundFrame   = 32 // the picture of a sound render is thrown away, so it is as small as it can be
 )
 
-// soundPrompt describes only what is heard besides voices. A prompt that mentions speech gets speech.
+var subjectTag = regexp.MustCompile(`<(Subject|Picture|Audio|Video) \d+>`)
+
+// soundPrompt asks for what can be seen making a sound. The form is the one published for H3 with a locked picture.
 func soundPrompt(spec domain.ShotSpec) string {
 	sound := sentence(spec.Sound)
-	if sound == "" {
-		sound = "Quiet natural room tone."
-	}
-	return "subject_definitions:\nN/A\n\nsummary:\ntext generation — A quiet moment, recorded close to what moves. " + sound +
-		"\n\nretention_analysis:\nN/A\n\ndetailed_description:\n[Shot 1] A static close view of the things that make these sounds: " + sound +
-		"\n\noverall_soundscape:\n" + sound + " Dry, close, detailed location recording.\n\nnon_diegetic_music:\nN/A"
+	action := sentence(subjectTag.ReplaceAllString(spec.Action, "the person"))
+	return "Generate realistic production sound synchronized to the locked source video. No dialogue and no music.\n\nShot 1: " + action +
+		" Each sound starts and stops at the exact moment its cause is visible.\n\noverall_soundscape: " + strings.TrimSpace(sound+" Quiet natural room tone stays underneath.") +
+		"\nnon_diegetic_music: N/A"
 }
 
-// sound is the sound step: it makes the room and everything that moves audible, and lays the spoken lines over it.
-// The renderer then gets the finished track, so what is seen fits what is heard.
+// Resound makes the sound of a finished take again. The picture stays as it is.
+func (p *Pipeline) Resound(t *store.T, takeID string) (j domain.Job, err error) {
+	k, err := t.Take(takeID)
+	if err != nil {
+		return
+	}
+	s, err := t.Shot(k.ShotID)
+	if err != nil {
+		return
+	}
+	switch {
+	case k.Media == nil || isPicture(k.Media) || k.Quality != domain.QualityFinal:
+		return j, domain.Busy("Only a final take with a video gets its own sound.")
+	case k.Status == domain.TakeGenerating || k.Status == domain.TakeReviewing:
+		return j, domain.Busy("This take isn't finished yet.")
+	case len(k.Spec.Dialogue) > 0 && k.Voice == nil:
+		return j, domain.Busy("The renderer spoke the lines of this take, so its sound can't be replaced. Give the speakers a voice sample and render again.")
+	}
+	proj, err := t.ShotProject(s.ID)
+	if err != nil {
+		return
+	}
+	a, err := t.AgentFor(proj.ID, domain.RoleSound)
+	if err != nil {
+		return
+	}
+	if a.ModelID == nil {
+		return j, domain.Busy("The Sound agent has no model yet. Choose one under Agents and models.")
+	}
+	open, err := openJobs(t, s.ID, k.ID, "resound", "upscale")
+	if err != nil {
+		return
+	}
+	if len(open) > 0 {
+		return j, domain.Busy("This take is still being upscaled or getting a new sound. Wait for that first.")
+	}
+	return t.Enqueue(store.NewJob{ProjectID: proj.ID, ShotID: s.ID, TakeID: k.ID, Type: "resound", Agent: domain.RoleSound, Title: fmt.Sprintf("Make sound: %s, take %d", s.Title, k.Number), Input: map[string]any{}})
+}
+
+// sound is the sound step. It watches the finished picture, so a sound starts when its cause is seen, and lays the
+// recorded lines over the result.
 func (p *Pipeline) sound(ctx context.Context, r queue.Run) (res queue.Result, err error) {
 	l, err := p.load(ctx, r.Job)
 	if err != nil {
 		return
 	}
+	if l.take.Media == nil {
+		return res, queue.Permanent{Err: errors.New("this take has no video")}
+	}
 	a, err := adapter.For(l.model)
 	if err != nil {
 		return res, queue.Permanent{Err: err}
 	}
-	frames := Frames(l.take.Spec.DurationS)
-	if l.take.Voice != nil {
-		sec, err := wavSeconds(p.S.Abs(*l.take.Voice))
-		if err != nil {
-			return res, err
-		}
-		frames = int(math.Round(sec * exportFPS))
+	if isPicture(l.take.Media) { // the practice model made it: there is nothing to put sound into
+		return queue.Result{Output: map[string]any{"skipped": "the take is a picture"}}, nil
 	}
-	q := adapter.MediaRequest{Kind: "sound", Prompt: soundPrompt(l.take.Spec), Width: soundFrame, Height: soundFrame, Frames: frames, Seed: l.take.Seed}
+	was, err := probe(ctx, p.S.Abs(*l.take.Media))
+	if err != nil {
+		return
+	}
+	var said struct {
+		Lines []spokenLine `json:"lines"`
+	}
+	if l.take.Voice != nil {
+		var b json.RawMessage
+		if err = p.S.Do(ctx, func(t *store.T) (err error) { b, err = t.StepOutput(l.take.ID, "voice"); return }); err != nil {
+			return
+		}
+		if err = json.Unmarshal(b, &said); err != nil {
+			return
+		}
+	}
+	q := adapter.MediaRequest{Kind: "sound", Prompt: soundPrompt(l.take.Spec), Frames: was.frames, Seed: l.take.Seed}
+	if r.Job.Type == "resound" {
+		q.Seed = seed()
+	}
+	if extra := strings.TrimSpace(l.agent.Instructions); extra != "" {
+		q.Prompt = sentence(extra) + " " + q.Prompt
+	}
+	if q.Width, q.Height, err = store.FrameSize(l.project.Aspect); err != nil {
+		return
+	}
+	q.Width, q.Height = q.Width/64*32, q.Height/64*32 // half the size shows enough to hear by
+	if q.Videos, err = p.blobs([]domain.AssetFile{*l.take.Media}); err != nil {
+		return
+	}
 	b, err := a.Media(ctx, l.model, q, r.Job.ExternalID, r.Progress)
 	if err != nil {
 		if errors.Is(err, adapter.ErrUnsupported) {
@@ -71,42 +141,102 @@ func (p *Pipeline) sound(ctx context.Context, r queue.Run) (res queue.Result, er
 		return
 	}
 	defer os.RemoveAll(dir)
-	raw, track := filepath.Join(dir, "raw"), filepath.Join(dir, "track.wav")
+	raw, room, track := filepath.Join(dir, "raw"), filepath.Join(dir, "room.wav"), filepath.Join(dir, "track.wav")
 	if err = os.WriteFile(raw, b.Data, 0o644); err != nil {
 		return
 	}
-	m, err := clip{path: raw}.measure(ctx, func(float64) {})
+	hush := ""
+	for _, x := range said.Lines {
+		// 1 outside the line, 0 inside it, with ramps of 60 ms.
+		hush += fmt.Sprintf(",volume='1-clip((t-%.3f)/0.06,0,1)*clip((%.3f-t)/0.06,0,1)':eval=frame", x.Start-hushBefore, x.End+hushAfter)
+	}
+	if err = run(ctx, "ffmpeg", "-v", "error", "-nostdin", "-y", "-protocol_whitelist", "file", "-i", "file:"+raw,
+		"-filter_complex", fmt.Sprintf("%s,asetnsamples=480%s,apad,atrim=end_sample=%d[o]", steadySound, hush, samples(was.frames)), "-map", "[o]", "-c:a", "pcm_f32le", room); err != nil {
+		return
+	}
+	m, err := clip{path: room}.measure(ctx, func(float64) {})
 	if err != nil {
 		return res, fmt.Errorf("measure the sound: %w", err)
 	}
-	aim := roomLUFS
-	if l.take.Voice != nil {
-		aim = roomUnder
-	}
 	gain := 0.0
 	if i, err := strconv.ParseFloat(m.I, 64); err == nil && !math.IsInf(i, 0) && !math.IsNaN(i) {
-		gain = min(aim-i, roomRaise)
+		gain = min(roomLUFS-i, roomRaise)
 	}
-	args := []string{"-v", "error", "-nostdin", "-y", "-protocol_whitelist", "file", "-i", "file:" + raw}
-	filter := fmt.Sprintf("%s,volume=%.2fdB,apad,atrim=end_sample=%d", steadySound, gain, samples(frames))
+	args := []string{"-v", "error", "-nostdin", "-y", "-protocol_whitelist", "file", "-i", "file:" + room}
+	filter := fmt.Sprintf("[0:a:0]volume=%.2fdB", gain)
 	if l.take.Voice != nil {
 		args = append(args, "-i", "file:"+p.S.Abs(*l.take.Voice))
-		filter += "[room];[1:a:0]aformat=sample_fmts=fltp:channel_layouts=stereo[voice];[voice][room]amix=inputs=2:normalize=0:duration=first"
+		filter += "[room];[1:a:0]aformat=sample_fmts=fltp:channel_layouts=stereo[voice];[voice][room]amix=inputs=2:normalize=0:duration=longest"
 	}
 	// The limiter only acts on a sudden loud noise.
-	if err = run(ctx, "ffmpeg", append(args, "-filter_complex", filter+",alimiter=limit=0.8:level=0[o]", "-map", "[o]", "-ac", "2", "-ar", strconv.Itoa(voiceRate), "-c:a", "pcm_s16le", track)...); err != nil {
+	if err = run(ctx, "ffmpeg", append(args, "-filter_complex", fmt.Sprintf("%s,alimiter=limit=0.8:level=0,atrim=end_sample=%d[o]", filter, samples(was.frames)), "-map", "[o]", "-ac", "2", "-ar", strconv.Itoa(voiceRate), "-c:a", "pcm_s16le", track)...); err != nil {
 		return
 	}
-	f, err := os.Open(track)
+	made := []domain.AssetFile{}
+	drop := func() {
+		for _, f := range made {
+			p.S.RemoveFile(f)
+		}
+	}
+	add := func(path, name string) (f domain.AssetFile, err error) {
+		in, err := os.Open(path)
+		if err != nil {
+			return
+		}
+		defer in.Close()
+		if f, err = p.S.WriteFile(l.project, filepath.Join("takes", l.take.ShotID), fmt.Sprintf("take-%d-%s", l.take.Number, name), in); err == nil {
+			made = append(made, f)
+		}
+		return
+	}
+	// dub puts the track into a video without touching its picture.
+	dub := func(video domain.AssetFile, name string) (f domain.AssetFile, err error) {
+		out := filepath.Join(dir, name+".mp4")
+		if err = run(ctx, "ffmpeg", "-v", "error", "-nostdin", "-y", "-protocol_whitelist", "file", "-i", "file:"+p.S.Abs(video), "-i", "file:"+track,
+			"-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart", out); err != nil {
+			return
+		}
+		return add(out, name)
+	}
+	snd, err := add(track, "sound")
 	if err != nil {
 		return
 	}
-	defer f.Close()
-	file, err := p.S.WriteFile(l.project, filepath.Join("takes", l.take.ShotID), fmt.Sprintf("take-%d-sound", l.take.Number), f)
+	media, err := dub(*l.take.Media, "with-sound")
 	if err != nil {
+		drop()
 		return
 	}
-	return p.keep(l, file, map[string]any{"file": file.Name, "lufs": m.I, "gain_db": round3(gain)}, func(k *domain.Take) { k.Sound = &file }), nil
+	var up *domain.AssetFile
+	if l.take.Upscaled != nil {
+		f, err := dub(*l.take.Upscaled, "upscaled")
+		if err != nil {
+			drop()
+			return res, err
+		}
+		up = &f
+	}
+	return queue.Result{Output: map[string]any{"file": snd.Name, "lufs": m.I, "gain_db": round3(gain)}, Discard: drop, Apply: func(t *store.T) error {
+		k, err := t.Take(l.take.ID)
+		if err != nil {
+			return err
+		}
+		old := []*domain.AssetFile{k.Media, k.Sound}
+		for _, f := range made {
+			if err := t.InsertFile(l.project.ID, f); err != nil {
+				return err
+			}
+		}
+		k.Media, k.Sound = &media, &snd
+		if up != nil {
+			old = append(old, k.Upscaled)
+			k.Upscaled = up
+		}
+		if err := t.SaveTake(k); err != nil {
+			return err
+		}
+		return t.DropUnused(old...)
+	}}, nil
 }
 
 // keep ends a step that adds a file to a take.
@@ -137,20 +267,24 @@ func (p *Pipeline) enqueueUpscale(t *store.T, s domain.Shot, k domain.Take) erro
 	if err != nil || a.ModelID == nil {
 		return err
 	}
-	open, err := upscaling(t, s.ID, k.ID)
+	open, err := openJobs(t, s.ID, k.ID, "upscale")
 	if err != nil || len(open) > 0 {
 		return err
 	}
-	_, err = t.Enqueue(store.NewJob{ProjectID: proj.ID, ShotID: s.ID, TakeID: k.ID, Type: "upscale", Agent: domain.RoleUpscaler, Title: fmt.Sprintf("Upscale: %s, take %d", s.Title, k.Number), Input: map[string]any{}})
+	before, err := openJobs(t, s.ID, k.ID, "resound")
+	if err != nil {
+		return err
+	}
+	_, err = t.Enqueue(store.NewJob{ProjectID: proj.ID, ShotID: s.ID, TakeID: k.ID, Type: "upscale", Agent: domain.RoleUpscaler, Title: fmt.Sprintf("Upscale: %s, take %d", s.Title, k.Number), DependsOn: before, Input: map[string]any{}})
 	return err
 }
 
-// upscaling lists the unfinished upscale jobs of a take.
-func upscaling(t *store.T, shotID, takeID string) ([]string, error) {
+// openJobs lists the unfinished jobs of a take of these types.
+func openJobs(t *store.T, shotID, takeID string, types ...string) ([]string, error) {
 	js, err := t.Jobs(store.JobFilter{ShotID: shotID})
 	out := []string{}
 	for _, j := range js {
-		if j.Type == "upscale" && j.TakeID != nil && *j.TakeID == takeID && j.FinishedAt == nil {
+		if slices.Contains(types, j.Type) && j.TakeID != nil && *j.TakeID == takeID && j.FinishedAt == nil {
 			out = append(out, j.ID)
 		}
 	}

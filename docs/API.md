@@ -46,6 +46,7 @@ PATCH changes only the fields sent.
 | GET `/shots/{id}/takes` | | Take[], newest first |
 | DELETE `/takes/{id}` | | 204. 409 for the approved take |
 | POST `/takes/{id}/approve` | | Shot. 409 while the shot is working, as for reject |
+| POST `/takes/{id}/sound` | | Job. Makes the sound of a finished final take again. The picture stays as it is |
 | POST `/takes/{id}/reject` | reason | Job[]. Starts a new take that changes one thing |
 | GET `/jobs?project_id=&shot_id=&item_id=&status=&limit=` | | Job[], newest first |
 | GET `/jobs/{id}` | | Job |
@@ -137,6 +138,6 @@ The Chat agent's model answers for all agents. Runs take a `quality`: `storyboar
 
 If the Voice agent has a model and every speaker has a voice sample, a `voice` job speaks the lines before the render. The lips follow that recording, and the take keeps its sound. The shot gets longer when the lines need it. A rule on the voice item that starts with `The sample says:` gives the words of the sample, which makes the copy closer.
 
-If the Sound agent has a model, a final take gets a `sound` job before the render: it makes the room and everything that moves audible and lays the spoken lines over it. The renderer follows that track.
+If the Sound agent has a model, a final take gets a `sound` job after the render. The model watches the finished picture, so a sound starts when its cause is seen. Other sound is muted while a recorded line is spoken, because the model mumbles along with moving lips. The take's video is replaced by one with this sound.
 
 If the Upscaler agent has a model, approving a take queues an `upscale` job. The take keeps its own file and gets `upscaled` beside it, which exports use. An export waits for upscaling that is under way.

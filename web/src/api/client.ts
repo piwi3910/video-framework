@@ -147,6 +147,7 @@ export const api = {
   takes: (shotId: T.ID) => get<T.Take[]>(`/shots/${shotId}/takes`),
   approveTake: (id: T.ID) => post<T.Shot>(`/takes/${id}/approve`),
   deleteTake: (id: T.ID) => del(`/takes/${id}`),
+  soundTake: (id: T.ID) => post<T.Job>(`/takes/${id}/sound`),
   rejectTake: (id: T.ID, reason: string) => post<T.Job[]>(`/takes/${id}/reject`, { reason }),
 
   jobs: (filter: JobFilter) => get<T.Job[]>(`/jobs${query(filter)}`),

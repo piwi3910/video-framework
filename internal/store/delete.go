@@ -77,6 +77,17 @@ func (t *T) dropFiles(ids []string) error {
 	return nil
 }
 
+// DropUnused deletes the files that were replaced and that nothing uses any more.
+func (t *T) DropUnused(fs ...*domain.AssetFile) error {
+	ids := []string{}
+	for _, f := range fs {
+		if f != nil {
+			ids = append(ids, f.ID)
+		}
+	}
+	return t.dropFiles(ids)
+}
+
 // dropJobs deletes the history of what is being deleted: a retry would have nothing to work on.
 // Callers check for open jobs first.
 func (t *T) dropJobs(projectID, where string, arg any) error {

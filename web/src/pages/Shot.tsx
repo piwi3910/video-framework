@@ -98,7 +98,9 @@ function RejectDialog({ take, shot, onClose }: { take: Take; shot: Shot; onClose
 function TakeCard({ shot, take }: { shot: Shot; take: Take }) {
   const [dialog, setDialog] = useState<'approve' | 'reject' | null>(null);
   const approve = useAction(() => api.approveTake(take.id), { stale: staleAfterShotChange(shot), done: `Take ${take.number} approved`, shown: true });
+  const sound = useAction(() => api.soundTake(take.id), { stale: [...staleAfterShotChange(shot), ['jobs'], keys.queue], done: `Take ${take.number} gets a new sound. The picture stays as it is.`, shown: true });
   const finished = take.media !== null && (take.status === 'passed' || take.status === 'rejected');
+  const canSound = take.quality === 'final' && take.media?.mime.startsWith('video/') === true;
   const working = shot.status === 'working'; // the server refuses decisions until the new take is done
   const fails = take.findings.filter((finding) => finding.severity === 'fail').length;
   const warnings = [
@@ -128,8 +130,14 @@ function TakeCard({ shot, take }: { shot: Shot; take: Take }) {
           <div className="st-actions st-tile__foot">
             <MarkButton file={take.media!} label={`take ${take.number}`} />
             {take.quality === 'final' && <Button size="sm" icon="check" disabled={working} onClick={() => setDialog('approve')}>Approve take</Button>}
+            {canSound && <Button size="sm" variant="secondary" icon="music" loading={sound.isPending} onClick={() => sound.mutate(undefined)}>New sound</Button>}
             <Button size="sm" variant="secondary" icon="x" disabled={working} onClick={() => setDialog('reject')}>Reject take</Button>
             {working && <span className="muted">Wait for the take in progress</span>}
+          </div>
+        )}
+        {!finished && take.status === 'approved' && canSound && (
+          <div className="st-actions st-tile__foot">
+            <Button size="sm" variant="secondary" icon="music" loading={sound.isPending} onClick={() => sound.mutate(undefined)}>New sound</Button>
           </div>
         )}
       </div>
