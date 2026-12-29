@@ -126,7 +126,7 @@ func TestFixChangesOneFieldOrTheSeed(t *testing.T) {
 
 func TestJudge(t *testing.T) {
 	r := ruleOutput{Rules: []string{"V: jacket ends at the waist", "V: hair is dark"}, Checks: []RuleCheck{{1, "a long coat", "no"}, {2, "", "cannot_tell"}}}
-	f := Judge(1, Review{PeopleCount: 2, SuddenChanges: []spot{{What: "tears"}}, Malformed: []spot{{What: "buttons", CloseUp: &closeUp{Correct: true}}, {What: "watch", CloseUp: &closeUp{}}, {What: "cup"}}}, r)
+	f := Judge(1, Review{PeopleCount: 2, SuddenChanges: []spot{{What: "tears"}}, Malformed: []spot{{What: "buttons", CloseUp: &closeUp{Correct: true}}, {What: "watch", CloseUp: &closeUp{}}, {What: "cup"}, {What: "cup"}}}, r)
 	got := ""
 	for _, x := range f {
 		got += x.Code + ":" + x.Severity + " "

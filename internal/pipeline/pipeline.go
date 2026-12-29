@@ -576,7 +576,10 @@ func (p *Pipeline) rules(ctx context.Context, r queue.Run) (res queue.Result, er
 func Judge(people int, v Review, rl ruleOutput) []domain.Finding {
 	out := []domain.Finding{}
 	add := func(code, sev, src, f string, a ...any) {
-		out = append(out, domain.Finding{Code: code, Severity: sev, Source: src, Detail: fmt.Sprintf(f, a...)})
+		x := domain.Finding{Code: code, Severity: sev, Source: src, Detail: fmt.Sprintf(f, a...)}
+		if !slices.Contains(out, x) { // the reviewer may report one thing for every frame
+			out = append(out, x)
+		}
 	}
 	if v.PeopleCount != people {
 		add("R-PEOPLE", domain.SeverityFail, "reviewer", "The shot has %d people, and the reviewer saw %d.", people, v.PeopleCount)
