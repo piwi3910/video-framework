@@ -22,11 +22,14 @@ import (
 // How loud the sounds of a shot are, in a take. The export levels whole shots.
 const (
 	roomLUFS     = -26.0
-	roomRaise    = 12.0 // dB at most: more would only bring up noise
+	roomRaise    = 18.0 // dB at most: more would only bring up noise
 	hushBefore   = 0.12 // seconds around the lines without other sound: the model mumbles along with moving lips
 	hushAfter    = 0.25
 	upscaleShare = 0.5
 )
+
+// even brings one loud knock closer to the quiet sounds around it, which would be lost at its level.
+const even = "acompressor=threshold=0.01:ratio=2.5:attack=2:release=200:knee=4"
 
 var subjectTag = regexp.MustCompile(`<(Subject|Picture|Audio|Video) \d+>`)
 
@@ -151,7 +154,7 @@ func (p *Pipeline) sound(ctx context.Context, r queue.Run) (res queue.Result, er
 		hush += fmt.Sprintf(",volume='1-clip((t-%.3f)/0.06,0,1)*clip((%.3f-t)/0.06,0,1)':eval=frame", x.Start-hushBefore, x.End+hushAfter)
 	}
 	if err = run(ctx, "ffmpeg", "-v", "error", "-nostdin", "-y", "-protocol_whitelist", "file", "-i", "file:"+raw,
-		"-filter_complex", fmt.Sprintf("%s,asetnsamples=480%s,apad,atrim=end_sample=%d[o]", steadySound, hush, samples(was.frames)), "-map", "[o]", "-c:a", "pcm_f32le", room); err != nil {
+		"-filter_complex", fmt.Sprintf("%s,asetnsamples=480%s,"+even+",apad,atrim=end_sample=%d[o]", steadySound, hush, samples(was.frames)), "-map", "[o]", "-c:a", "pcm_f32le", room); err != nil {
 		return
 	}
 	m, err := clip{path: room}.measure(ctx, func(float64) {})
