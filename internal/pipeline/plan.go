@@ -369,9 +369,11 @@ const writeRules = `Write shots. A shot is one clip of 6 to 14 seconds that the 
 - In a conversation, cut to the face of the one who speaks, and then to the one who hears it. A reaction without words says more than another line.
 - After a wide cut comes a close one. Two cuts in a row never have the same framing.
 - An important action gets a cut of its own, close on the hands or the object.
+- Each cut shows something new: another person, object, side or moment. To come closer to the same thing, let the camera push in within the cut.
 - framing: size and angle, the lens, and where the person is in the picture, such as "Close-up at eye level, 85 mm lens, background out of focus, she is on the left and looks right". Keep people on their own side of the picture during a scene.
-- camera: one movement or none. Holding still is the normal case.
-- action: one thing that is finished within the cut. Describe bodies, not feelings: a jaw tightens, shoulders drop, fingers close around a cup. Say only what is there, never what is missing.
+- camera: one movement or none, with its size and speed, such as "pushes in slightly at slow speed". Holding still, or a very slight handheld sway, is the normal case.
+- action: one thing that is finished within the cut. Describe bodies, not feelings: a jaw tightens, shoulders drop, fingers close around a cup. Say only what is there, never what is missing. In the last cut, say in what position it ends.
+- Magic and other effects are physical: say where the light starts, what it touches, how it moves dust, hair, cloth or flames, and what the person does because of it. One effect in a cut.
 - Never have three people in one cut.
 - Lines are short, one breath each, and sound like that person. Leave half unsaid. After two or three lines somebody does something.
 - manner: how it is said, with what lies under it.

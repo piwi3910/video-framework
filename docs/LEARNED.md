@@ -21,3 +21,13 @@ H3 makes smooth, plastic skin by itself. Others fixed it, and we do the same:
 - Finals: 20 steps, `res_multistep` with `beta`, 768x1344. Drafts: the 8-step v1.1 speed-up at 0.85, no longer the 4-step one.
 - No upscaling model by default. It makes skin oily. The export enlarges and adds light grain.
 - Style text names a camera and one light and never says photorealistic. Skin wording is only added to shots with people.
+
+## Prompt guides
+
+Read: minimax-h3.com, buzzy.now, fal.ai and mage.space. They agree with the six sections, timed cuts, one camera move and feelings as body language that the app already uses. Added from them:
+
+- The look comes first, before `[Shot 1]`, and starts with the kind of picture ("Live-action, cinematic").
+- One take says "One continuous shot with no cuts". Exclusions are plain sentences at the end: no subtitles, text or watermarks, and no over-smoothed skin.
+- Each cut shows something new. A camera move has a size and a speed. The last cut says in what position it ends.
+- Magic is written as something physical.
+- Next to take over: the tested camera moves of loopforge0/shotsmith as a list to pick from, and shisa84/ComfyUI-H3LookSheets, which makes front and back views of a person from one photo of the face and one of the clothes.

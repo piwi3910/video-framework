@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"encoding/json"
+	"github.com/piwi3910/video-framework/internal/domain"
 	"strings"
 	"testing"
 )
@@ -31,5 +32,15 @@ func TestTheWritingIsCounted(t *testing.T) {
 	}
 	if sceneSeconds("Place: Bar. About 25 seconds.\nx") != 25 || sceneSeconds("x") != 0 {
 		t.Error("the length of a scene isn't read")
+	}
+}
+
+func TestNewerPicturesGoFirst(t *testing.T) {
+	got := ""
+	for _, f := range byRole([]domain.AssetFile{{Role: "front", Name: "old"}, {Role: "side", Name: "side"}, {Role: "front", Name: "new"}}) {
+		got += f.Name + " "
+	}
+	if got != "new side old " {
+		t.Fatal(got)
 	}
 }

@@ -997,8 +997,7 @@ func (p *Pipeline) reference(ctx context.Context, r queue.Run) (res queue.Result
 	}
 	pick := func(v domain.ItemVersion, max int) []domain.AssetFile {
 		fs := slices.DeleteFunc(slices.Clone(v.Files), func(f domain.AssetFile) bool { return !strings.HasPrefix(f.Mime, "image/") })
-		slices.SortStableFunc(fs, func(a, b domain.AssetFile) int { return roleRank[a.Role] - roleRank[b.Role] })
-		return fs[:min(len(fs), max)]
+		return byRole(fs)[:min(len(fs), max)]
 	}
 	own := pick(item.Latest, 2)
 	files := slices.Clone(own)

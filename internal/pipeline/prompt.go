@@ -76,6 +76,24 @@ const realPeople = "Unretouched skin with fine pores, natural blinking and breat
 
 var realistic = regexp.MustCompile(`(?i)\b(real|realistic|photorealistic|photograph|footage)\b`)
 
+// byRole puts the most useful view first. Of two pictures of the same view, the newer one goes first.
+func byRole(fs []domain.AssetFile) []domain.AssetFile {
+	slices.Reverse(fs)
+	slices.SortStableFunc(fs, func(a, b domain.AssetFile) int { return roleRank[a.Role] - roleRank[b.Role] })
+	// Another view tells more than a second picture of the same one.
+	seen := map[string]bool{}
+	first, again := []domain.AssetFile{}, []domain.AssetFile{}
+	for _, f := range fs {
+		if seen[f.Role] {
+			again = append(again, f)
+		} else {
+			first = append(first, f)
+		}
+		seen[f.Role] = true
+	}
+	return append(first, again...)
+}
+
 func noStop(s string) string { return strings.TrimRight(strings.TrimSpace(s), ".") }
 
 // BuildPrompt writes the six-part prompt H3 was trained on. Free-form prompts made it invent words.
@@ -109,7 +127,7 @@ func BuildPrompt(p domain.Project, spec domain.ShotSpec, refs []RefItem) (out Pr
 				left[i] = append(left[i], f)
 			}
 		}
-		slices.SortStableFunc(left[i], func(a, b domain.AssetFile) int { return roleRank[a.Role] - roleRank[b.Role] })
+		left[i] = byRole(left[i])
 	}
 	for used, more := 0, true; more; {
 		more = false
@@ -270,18 +288,22 @@ func BuildPrompt(p domain.Project, spec domain.ShotSpec, refs []RefItem) (out Pr
 		c := spec.Cuts[0]
 		first.Framing, first.Action, first.Camera = c.Framing, c.Action, c.Camera
 	}
+	real := realistic.MatchString(style)
+	if real {
+		style = "Live-action, cinematic. " + style // the first words decide what kind of picture it becomes
+		if slices.ContainsFunc(visual, func(r RefItem) bool { return r.Item.Kind == domain.KindCharacter }) {
+			style += ". " + realPeople // not part of the style itself, which also goes into pictures of empty places
+		}
+	}
+	if style != "" {
+		d.WriteString(sentence(style) + " ")
+	}
 	d.WriteString("[Shot 1] " + sentence(first.Framing) + " " + sentence(first.Action))
 	if first.Camera != "" {
 		d.WriteString(" " + sentence(first.Camera))
 	}
 	if layout != "" {
 		d.WriteString(" " + layout)
-	}
-	if realistic.MatchString(style) && slices.ContainsFunc(visual, func(r RefItem) bool { return r.Item.Kind == domain.KindCharacter }) {
-		style += ". " + realPeople // not part of the style itself, which also goes into pictures of empty places
-	}
-	if style != "" {
-		d.WriteString(" " + sentence(style))
 	}
 	for _, l := range spec.Dialogue {
 		if l.Cut <= 1 {
@@ -304,6 +326,13 @@ func BuildPrompt(p domain.Project, spec domain.ShotSpec, refs []RefItem) (out Pr
 	}
 	if len(spec.Dialogue) > 0 {
 		d.WriteString(" Then the lips close and all movement holds still for one second.")
+	}
+	if len(spec.Cuts) == 0 {
+		d.WriteString(" One continuous shot with no cuts.")
+	}
+	d.WriteString(" No subtitles, on-screen text or watermarks.")
+	if real {
+		d.WriteString(" No over-smoothed skin.")
 	}
 	kind := "text generation"
 	if len(out.Pictures) > 0 || out.Layout == "clip" {
