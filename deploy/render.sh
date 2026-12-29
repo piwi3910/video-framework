@@ -23,7 +23,7 @@ import pathlib
 f = pathlib.Path("ComfyUI/comfy/text_encoders/qwen35.py")
 s = f.read_text()
 at = "self.proj = ops.Conv3d(self.in_channels, self.embed_dim, kernel_size=kernel_size, stride=kernel_size, bias=True, device=device, dtype=dtype)\n"
-new = "        self.proj._conv_forward = lambda x, w, b: F.linear(x.flatten(1), w.flatten(1), b)  # studio\n"
+new = "        self.proj._conv_forward = lambda x, w, b, *a, **k: F.linear(x.flatten(1), w.flatten(1), b)  # studio\n"
 if "# studio" not in s:
     assert at in s, "ComfyUI changed: look at the patch in render.sh again"
     t = f.with_suffix(f".{__import__('os').getpid()}.tmp")
