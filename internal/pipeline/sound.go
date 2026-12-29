@@ -25,7 +25,8 @@ const (
 	roomRaise    = 18.0 // dB at most: more would only bring up noise
 	hushBefore   = 0.12 // seconds around the lines without other sound: the model mumbles along with moving lips
 	hushAfter    = 0.25
-	upscaleShare = 0.5
+	upscaleShare = 0.3
+	grain        = "noise=c0s=5:c0f=t" // light film grain: perfectly clean skin is what gives a made picture away
 )
 
 // even brings one loud knock closer to the quiet sounds around it, which would be lost at its level.
@@ -353,10 +354,10 @@ func (p *Pipeline) upscale(ctx context.Context, r queue.Run) (res queue.Result, 
 	if now.frames != was.frames {
 		return res, fmt.Errorf("the upscaled video has %d frames instead of %d", now.frames, was.frames)
 	}
-	// At this small a step the model draws skin and cloth too harshly, so only half of its detail is used.
+	// At this small a step the model draws skin and cloth too harshly, so only a third of its detail is used.
 	// It only sees pictures: the sound comes from the take, unchanged.
 	size := fmt.Sprintf("%d:%d", now.srcW, now.srcH)
-	mix := fmt.Sprintf("[1:v:0]scale=%s:force_original_aspect_ratio=increase:flags=lanczos,crop=%s,setsar=1,format=yuv420p[was];[0:v:0]setsar=1,format=yuv420p[now];[now][was]blend=all_mode=normal:all_opacity=%g[v]", size, size, upscaleShare)
+	mix := fmt.Sprintf("[1:v:0]scale=%s:force_original_aspect_ratio=increase:flags=lanczos,crop=%s,setsar=1,format=yuv420p[was];[0:v:0]setsar=1,format=yuv420p[now];[now][was]blend=all_mode=normal:all_opacity=%g,%s[v]", size, size, upscaleShare, grain)
 	if err = run(ctx, "ffmpeg", "-v", "error", "-nostdin", "-y", "-protocol_whitelist", "file", "-i", "file:"+raw, "-i", "file:"+p.S.Abs(*l.take.Media),
 		"-filter_complex", mix, "-map", "[v]", "-map", "1:a:0?", "-c:v", "libx264", "-preset", "medium", "-crf", "14", "-c:a", "copy", "-movflags", "+faststart", out); err != nil {
 		return
