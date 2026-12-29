@@ -108,6 +108,7 @@ The `sets` adapter talks to the service in [`sets`](../sets). Errors are `{"erro
 | GET `/health` | | `{"ok": true, "renders": [...]}` |
 | GET `/schema` | | the JSON Schema of a set, for a language model to fill |
 | POST `/check` | `set` | `{"ok": true}` |
+| POST `/fit` | `set` | the set with small mistakes repaired: what sticks out is moved back into the room |
 | POST `/still` | `set`, `camera` (a name or a camera), `width`, `height`, `actors`?, `pass`? (`color`, `depth`) | PNG. In a depth picture near is white |
 | POST `/clip` | the same with `frames` (17k+5, at most 362), without `pass` | MP4 at 24 fps, without sound |
 

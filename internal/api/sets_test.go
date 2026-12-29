@@ -29,14 +29,16 @@ func (s *setsStub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case "/schema":
 		io.WriteString(w, `{"type":"object"}`)
-	case "/check":
+	case "/fit":
 		if s.refuse > 0 {
 			s.refuse--
 			w.WriteHeader(400)
 			io.WriteString(w, `{"error":"The table goes through the wall."}`)
 			return
 		}
-		io.WriteString(w, `{"ok":true}`)
+		var in struct{ Set json.RawMessage }
+		json.Unmarshal(b, &in)
+		w.Write(in.Set)
 	case "/still":
 		io.WriteString(w, setPNG)
 	default:
@@ -64,8 +66,8 @@ func TestSetFromTheBuilderToATake(t *testing.T) {
 	j := do[domain.Job](e, "POST", "/items/"+place.ID+"/set/build", M{"note": "make it bright"}, 201)
 	eventually(t, "the set is built", func() bool { return do[domain.Job](e, "GET", "/jobs/"+j.ID, nil, 200).Status == domain.JobSucceeded })
 	place = do[domain.LibraryItem](e, "POST", "/items/"+place.ID+"/approve", nil, 200)
-	if !place.Latest.HasSet() || len(stub.requests["/check"]) != 2 {
-		t.Fatalf("%s, %d checks", place.Latest.Set, len(stub.requests["/check"]))
+	if !place.Latest.HasSet() || len(stub.requests["/fit"]) != 2 {
+		t.Fatalf("%s, %d tries", place.Latest.Set, len(stub.requests["/fit"]))
 	}
 	f := do[domain.AssetFile](e, "POST", "/items/"+place.ID+"/set/preview", M{"camera": "wide"}, 200)
 	do[any](e, "POST", "/items/"+place.ID+"/set/preview", M{"camera": "wide"}, 200)

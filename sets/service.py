@@ -1,4 +1,4 @@
-"""HTTP service: POST /still and /clip render a set, POST /check only checks it, GET /schema has the format, GET /health says that it is ready."""
+"""HTTP service: POST /still and /clip render a set, POST /check only checks it, POST /fit repairs small mistakes, GET /schema has the format, GET /health says that it is ready."""
 import argparse
 import json
 import logging
@@ -11,7 +11,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from setcode import SCHEMA, BadSet, check_set, read_shot
+from setcode import SCHEMA, BadSet, check_set, fit, read_shot
 
 log = logging.getLogger("sets")
 MAX_BYTES = 1 << 20
@@ -62,7 +62,7 @@ class Handler(BaseHTTPRequestHandler):
             self.answer(404, {"error": "Not found."})
 
     def do_POST(self) -> None:
-        if self.path not in ("/check", "/still", "/clip"):
+        if self.path not in ("/check", "/fit", "/still", "/clip"):
             return self.answer(404, {"error": "Not found."})
         try:
             length = int(self.headers.get("Content-Length", ""))
@@ -78,6 +78,8 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/check":
                 check_set(q.get("set") if isinstance(q, dict) else None)
                 return self.answer(200, {"ok": True})
+            if self.path == "/fit":
+                return self.answer(200, fit(q.get("set") if isinstance(q, dict) else None))
             shot = read_shot(q)
             clip = self.path == "/clip"
             if clip != ("frames" in shot) or (clip and shot["pass"] != "color"):

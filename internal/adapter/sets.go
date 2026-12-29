@@ -19,6 +19,7 @@ type SetAction string
 const (
 	SetSchema SetAction = "schema" // the JSON Schema of a set
 	SetCheck  SetAction = "check"
+	SetFit    SetAction = "fit" // the set with small mistakes repaired
 	SetStill  SetAction = "still"
 	SetClip   SetAction = "clip"
 )
@@ -149,6 +150,9 @@ func (f Fake) Set(ctx context.Context, m domain.Model, r SetRequest) (Blob, erro
 	}
 	if r.Action == SetCheck {
 		return Blob{"application/json", []byte(`{"ok":true}`)}, nil
+	}
+	if r.Action == SetFit {
+		return Blob{"application/json", r.Set}, nil
 	}
 	return f.Media(ctx, m, MediaRequest{Prompt: fmt.Sprint(r.Camera, r.Actors), Width: r.Width, Height: r.Height}, "", nil)
 }

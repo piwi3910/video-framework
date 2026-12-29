@@ -106,6 +106,75 @@ def check_set(s) -> dict:
     return s
 
 
+def fit(s) -> dict:
+    """Repairs what a language model gets wrong by a little: things that stick out are moved back into the room or made
+    smaller, and an extra that still doesn't fit is left out. What stays wrong is refused by check_set, as always."""
+    check_shape(s, SCHEMA, "The set")
+    s = json.loads(json.dumps(s))
+    room = s["room"]
+    w, d, h = room["width"], room["depth"], room["height"]
+    walls = room.get("walls", WALLS)
+    keep = lambda v, lo, hi: (lo + hi) / 2 if lo > hi else min(max(v, lo), hi)
+    for part in ("openings", "objects", "lights", "marks", "cameras"):
+        seen: dict[str, int] = {}
+        for x in s[part]:
+            n = x["name"].strip().lower()
+            seen[n] = seen.get(n, 0) + 1
+            if seen[n] > 1:
+                x["name"] = f"{x['name'].strip()[:55]} {seen[n]}"
+    good = []
+    for o in s["openings"]:
+        if o["wall"] not in walls:
+            continue
+        length = w if o["wall"] in ("back", "front") else d
+        o["width"], o["height"] = min(o["width"], length), min(o["height"], h)
+        o["center"], o["bottom"] = keep(o["center"], o["width"] / 2, length - o["width"] / 2), keep(o["bottom"], 0, h - o["height"])
+        if not any(p["wall"] == o["wall"] and abs(p["center"] - o["center"]) < (p["width"] + o["width"]) / 2 and p["bottom"] < o["bottom"] + o["height"] and o["bottom"] < p["bottom"] + p["height"] for p in good):
+            good.append(o)
+    s["openings"] = good
+    for o in s["objects"]:
+        fx, fy = footprint(o)
+        for i, (half, room_size, a, b) in enumerate(((fx, w, "left", "right"), (fy, d, "front", "back"))):
+            if a in walls and b in walls and 2 * half > room_size:
+                o["size"][0] *= room_size / (2 * half)
+                o["size"][1] *= room_size / (2 * half)
+                half = room_size / 2
+            o["at"][i] = keep(o["at"][i], half if a in walls else -1e9, room_size - half if b in walls else 1e9)
+        if room.get("ceiling", True):
+            o["size"][2] = min(o["size"][2], h)
+            o["at"][2] = min(o["at"][2], h - o["size"][2])
+        o["at"][2] = max(o["at"][2], 0)
+    for m in s["marks"]:
+        if walls:
+            m["at"] = [keep(m["at"][0], 0.3, w - 0.3), keep(m["at"][1], 0.3, d - 0.3)]
+        if m["pose"] == "stand":
+            stands = lambda x, y: any(inside(o, x, y) and o["at"][2] < 1.6 and o["at"][2] + o["size"][2] > 0.25 for o in s["objects"])
+            if stands(*m["at"]):  # the nearest free spot
+                spots = [(math.dist((x / 10, y / 10), m["at"]), x / 10, y / 10) for x in range(3, int(w * 10) - 2) for y in range(3, int(d * 10) - 2) if not stands(x / 10, y / 10)]
+                if spots:
+                    m["at"] = list(min(spots)[1:])
+        if math.dist(m["at"], m["look_at"]) < 0.01:
+            m["look_at"] = [m["at"][0], m["at"][1] - 1]
+    for part, least in (("cameras", 1), ("lights", 0)):
+        for x in list(s[part]):
+            if part == "cameras":
+                try:
+                    check_camera(x, s, x["name"])
+                    continue
+                except BadSet:
+                    x.pop("move", None)
+                    try:
+                        check_camera(x, s, x["name"])
+                        continue
+                    except BadSet:
+                        pass
+            elif x["kind"] != "sun" or ("look_at" in x and math.dist(x["at"], x["look_at"]) >= 0.01):
+                continue
+            if len(s[part]) > least:
+                s[part].remove(x)
+    return check_set(s)
+
+
 def check_camera(c: dict, s: dict, who: str) -> None:
     for p in (c, c.get("move")):
         if p is None:

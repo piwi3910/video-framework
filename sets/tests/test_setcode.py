@@ -1,6 +1,9 @@
+import json
+from pathlib import Path
+
 import pytest
 
-from setcode import BadSet, check_set, read_shot
+from setcode import BadSet, check_set, fit, read_shot
 
 
 def shot(kitchen, **q):
@@ -69,3 +72,17 @@ def test_outdoors(kitchen):
     kitchen["room"].update(walls=[], ceiling=False)
     kitchen["openings"] = []
     check_set(kitchen)
+
+
+def test_fit_moves_things_back_into_the_room():
+    s = json.loads((Path(__file__).parent.parent / "examples" / "kitchen.json").read_text())
+    room, o, m = s["room"], s["objects"][0], s["marks"][0]
+    o["at"][1] = room["depth"] + 0.1
+    s["objects"].append({**json.loads(json.dumps(o)), "at": [room["width"] / 2, 0.5, room["height"]]})
+    m["at"] = [30, 30]
+    with pytest.raises(BadSet):
+        check_set(s)
+    out = fit(s)
+    check_set(out)
+    assert len(out["objects"]) == len(s["objects"]) and out["objects"][-1]["name"].endswith(" 2")
+    assert s["marks"][0]["at"] == [30, 30], "the input stays as it was"

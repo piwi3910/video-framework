@@ -478,11 +478,11 @@ func (p *Pipeline) buildSet(ctx context.Context, r queue.Run) (res queue.Result,
 		if err != nil {
 			return res, err
 		}
-		var buf bytes.Buffer
+		var buf, buf2 bytes.Buffer
 		if json.Compact(&buf, set) == nil {
 			set = buf.Bytes()
 		}
-		_, err = p.askSets(ctx, l.project.ID, adapter.SetRequest{Action: adapter.SetCheck, Set: set})
+		fitted, err := p.askSets(ctx, l.project.ID, adapter.SetRequest{Action: adapter.SetFit, Set: set})
 		var bad domain.BadInput
 		if errors.As(err, &bad) && try < setTries { // another chance, with the reason
 			ask = fmt.Sprintf("%s\nYour last answer was refused: %s\nSend the whole set again. Move or resize that object so it fits, or leave it out if it isn't needed. The refused answer:\n%s\n", q.String(), bad.Msg, set)
@@ -491,6 +491,10 @@ func (p *Pipeline) buildSet(ctx context.Context, r queue.Run) (res queue.Result,
 		if err != nil {
 			return res, err
 		}
+		if err = json.Compact(&buf2, fitted.Data); err != nil {
+			return res, fmt.Errorf("the sets service sent a set that can't be read: %w", err)
+		}
+		set = buf2.Bytes()
 		return queue.Result{Output: map[string]any{"tries": try, "set": set}, Apply: func(t *store.T) error {
 			_, err := t.SaveSet(i.ID, set)
 			return err
