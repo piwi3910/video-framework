@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -236,10 +237,39 @@ func openDesk(t *store.T, pr domain.Project, kind, id string) (*desk, error) {
 	return d, nil
 }
 
+// inOrder is an object whose fields the model fills in this order. A plain map is sorted by name, so the model
+// had to write the details of a change before it could choose what kind of change it is.
+type inOrder []field
+
+type field struct {
+	Name string
+	Of   any
+}
+
+func (o inOrder) MarshalJSON() ([]byte, error) {
+	var b bytes.Buffer
+	names := []string{}
+	b.WriteString(`{"type":"object","properties":{`)
+	for i, f := range o {
+		v, err := json.Marshal(f.Of)
+		if err != nil {
+			return nil, err
+		}
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		fmt.Fprintf(&b, "%q:%s", f.Name, v)
+		names = append(names, f.Name)
+	}
+	req, err := json.Marshal(names)
+	fmt.Fprintf(&b, `},"required":%s,"additionalProperties":false}`, req)
+	return b.Bytes(), err
+}
+
 func constant(v string) map[string]any { return map[string]any{"const": v} }
 
 // schema only offers changes that make sense for what is on the desk.
-func (d *desk) schema() map[string]any {
+func (d *desk) schema() json.RawMessage {
 	s, num := typ("string"), map[string]any{"type": "number", "minimum": 4, "maximum": 15}
 	who := []string{}
 	for n, i := range d.items {
@@ -255,40 +285,50 @@ func (d *desk) schema() map[string]any {
 	if len(d.items) > 0 {
 		item = enum(keysOf(d.items)...)
 	}
-	line := obj(map[string]any{"speaker": speaker, "line": s, "manner": s})
-	ops := []any{obj(map[string]any{"op": constant("instructions"), "value": s})}
-	if d.item != nil {
-		ops = append(ops, obj(map[string]any{"op": constant("describe"), "value": s}), obj(map[string]any{"op": constant("rules"), "rules": arr(s)}))
-		if d.item.Kind != domain.KindVoice && d.item.Kind != domain.KindSound {
-			ops = append(ops, obj(map[string]any{"op": constant("picture"), "view": enum("front", "side", "back", "full", "detail", "other"), "value": s}))
-		}
-	}
+	line := inOrder{{"speaker", speaker}, {"line", s}, {"manner", s}}
+	op := func(name string, fs ...field) inOrder { return append(inOrder{{"op", constant(name)}}, fs...) }
+	ops := []any{}
 	if len(d.shots) > 0 {
-		shot := enum(keysOf(d.shots)...)
+		shot := field{"shot", enum(keysOf(d.shots)...)}
 		ops = append(ops,
-			obj(map[string]any{"op": constant("edit_shot"), "shot": shot, "field": enum("title", "action", "framing", "camera", "sound"), "value": s}),
-			obj(map[string]any{"op": constant("duration"), "shot": shot, "seconds": num}),
-			obj(map[string]any{"op": constant("lines"), "shot": shot, "lines": arr(line)}),
-			obj(map[string]any{"op": constant("items"), "shot": shot, "items": arr(item)}),
-			obj(map[string]any{"op": constant("new_take"), "shot": shot, "quality": enum(domain.QualityStoryboard, domain.QualityDraft, domain.QualityFinal)}))
+			op("edit_shot", shot, field{"field", enum("title", "action", "framing", "camera", "sound")}, field{"value", s}),
+			op("lines", shot, field{"lines", arr(line)}),
+			op("duration", shot, field{"seconds", num}),
+			op("items", shot, field{"items", arr(item)}),
+			op("new_take", shot, field{"quality", enum(domain.QualityStoryboard, domain.QualityDraft, domain.QualityFinal)}))
+		if len(d.scenes) > 0 {
+			ops = append(ops, op("move_shot", shot, field{"number", typ("integer")}), op("remove_shot", shot))
+		}
 	}
 	if len(d.scenes) > 0 {
-		ops = append(ops, obj(map[string]any{"op": constant("add_shot"), "scene": enum(keysOf(d.scenes)...), "number": typ("integer"), "title": s, "action": s, "framing": s, "camera": s, "sound": s, "seconds": num, "lines": arr(line), "items": arr(item)}))
-		if len(d.shots) > 0 {
-			shot := enum(keysOf(d.shots)...)
-			ops = append(ops, obj(map[string]any{"op": constant("remove_shot"), "shot": shot}), obj(map[string]any{"op": constant("move_shot"), "shot": shot, "number": typ("integer")}))
-		}
+		ops = append(ops, op("add_shot", field{"scene", enum(keysOf(d.scenes)...)}, field{"number", typ("integer")}, field{"title", s}, field{"action", s}, field{"framing", s},
+			field{"camera", s}, field{"sound", s}, field{"seconds", num}, field{"lines", arr(line)}, field{"items", arr(item)}))
 	}
-	return obj(map[string]any{"reply": s, "changes": map[string]any{"type": "array", "maxItems": 12, "items": map[string]any{"anyOf": ops}}})
+	if d.item != nil {
+		ops = append(ops, op("describe", field{"value", s}), op("rules", field{"rules", arr(s)}))
+		if d.item.Kind != domain.KindVoice && d.item.Kind != domain.KindSound {
+			ops = append(ops, op("picture", field{"view", enum("front", "side", "back", "full", "detail", "other")}, field{"value", s}))
+		}
+	} else if len(d.items) > 0 {
+		ops = append(ops, op("library", field{"item", item}, field{"value", s}))
+	}
+	ops = append(ops, op("instructions", field{"value", s}))
+	b, err := json.Marshal(inOrder{{"reply", s}, {"changes", map[string]any{"type": "array", "maxItems": 12, "items": map[string]any{"anyOf": ops}}}})
+	if err != nil {
+		panic(err) // only plain values go in
+	}
+	return b
 }
 
 const chatGuide = `Changes you can propose. The user sees each one and decides.
-- edit_shot: replace one field of a shot with its complete new text. Keep what the comment is not about.
+- edit_shot: replace one field of an existing shot with its complete new text. Keep what the comment is not about. Never add a shot to change one.
 - duration, lines, items, move_shot, add_shot, remove_shot: for shots. "lines" replaces all lines of the shot. A shot number is scene.shot.
 - new_take: make the shot again: storyboard is a still in seconds, draft a small quick clip, final the full render.
 - describe, rules, picture: for a library item. "picture" makes a new reference picture and "value" says what must be different.
+- library: a new description for a library item. Use it when the fault is in the item itself, because a shot copies how its items look: a coat that is too long, a prop that is missing a detail. Changing the framing only hides such a fault.
 - instructions: a lasting instruction for you in this whole project. Only when the user asks for something from now on.
-In descriptions say what is visible, never what is absent. Return an empty list when nothing has to change.`
+In descriptions say what is visible, never what is absent. Return an empty list when nothing has to change. When a prop has to stay the same between shots, describe it in the same words in each of them.
+Write the reply first: what you see or think, then what you change. The changes must do what the reply says.`
 
 type said struct {
 	Reply   string `json:"reply"`
@@ -296,6 +336,7 @@ type said struct {
 		Op      string   `json:"op"`
 		Shot    string   `json:"shot"`
 		Scene   string   `json:"scene"`
+		Item    string   `json:"item"`
 		Field   string   `json:"field"`
 		Value   string   `json:"value"`
 		View    string   `json:"view"`
@@ -427,6 +468,13 @@ func (d *desk) changes(x said, instructions string) []domain.Change {
 			case "picture":
 				n.Role, n.Label, n.After = c.View, n.Label+": new "+c.View+" picture", n.Value
 			}
+		case "library":
+			i, ok := d.items[c.Item]
+			if !ok {
+				continue
+			}
+			n.Op, n.ItemID = "describe", i.ID
+			n.Label, n.Before, n.After = i.Name+" in the library: description", i.Latest.Description, n.Value
 		case "instructions":
 			n.Label, n.Before, n.After = "What this agent is told in this project", instructions, n.Value
 		default:

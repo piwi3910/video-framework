@@ -27,7 +27,7 @@ type ChatRequest struct {
 	System string
 	User   string
 	Images []Blob
-	Schema map[string]any // the answer must be JSON that matches this
+	Schema any // the JSON schema of the answer
 	// CloseUp and Round only steer the practice model.
 	CloseUp bool
 	Round   int // which take of a run this is

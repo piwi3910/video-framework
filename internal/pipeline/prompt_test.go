@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"image"
 	"image/png"
@@ -173,5 +174,17 @@ func TestCropBox(t *testing.T) {
 		if got := size(x.box...); got != x.want {
 			t.Errorf("%v: got %s, want %s", x.box, got, x.want)
 		}
+	}
+}
+
+// The model fills an answer in the order of the schema, so what kind of change it is has to come first.
+func TestChatSchemaAsksForTheKindOfChangeFirst(t *testing.T) {
+	d := &desk{shots: map[string]domain.Shot{"1.1": {}}, scenes: map[string]domain.Scene{"1": {}}, items: map[string]domain.LibraryItem{"Coat": {}}}
+	b := string(d.schema())
+	if !json.Valid([]byte(b)) || !strings.HasPrefix(b, `{"type":"object","properties":{"reply":`) {
+		t.Fatalf("schema: %.200s", b)
+	}
+	if n, first := strings.Count(b, `"const":`), strings.Count(b, `"properties":{"op":{"const":`); n != 10 || first != n {
+		t.Errorf("%d changes, %d of them start with op", n, first)
 	}
 }
