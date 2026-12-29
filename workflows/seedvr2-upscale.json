@@ -53,7 +53,7 @@
    }
   },
   "4": {
-   "class_type": "VAEEncode",
+   "class_type": "VAEEncodeTiled",
    "inputs": {
     "pixels": [
      "2",
@@ -62,7 +62,9 @@
     "vae": [
      "3",
      0
-    ]
+    ],
+    "tile_size": 512,
+    "overlap": 64
    }
   },
   "5": {
@@ -136,7 +138,7 @@
    }
   },
   "10": {
-   "class_type": "VAEDecode",
+   "class_type": "VAEDecodeTiled",
    "inputs": {
     "samples": [
      "9",
@@ -145,7 +147,9 @@
     "vae": [
      "3",
      0
-    ]
+    ],
+    "tile_size": 384,
+    "overlap": 64
    }
   },
   "11": {
