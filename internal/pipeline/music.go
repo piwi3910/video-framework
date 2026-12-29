@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -348,6 +349,9 @@ func mix(ctx context.Context, dir, list, track string, x domain.Export, talks []
 	gain, want := 0.0, mixLUFS // an episode without sound of its own is carried by the music
 	if note.Dry != nil && *note.Dry >= quietLUFS {
 		gain, want = mixLUFS-*note.Dry, musicLUFS
+	}
+	if slices.Contains(talks, true) {
+		gain = min(gain, 2) // the lines have their loudness already. Quiet shots around them are no reason to shout
 	}
 	if is != nil {
 		note.Gain = round3(want - *is)

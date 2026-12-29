@@ -196,9 +196,9 @@ func TestExportJoinsShotsInOrder(t *testing.T) {
 			}
 		}
 	}
-	// A loud and a quiet clip end up equally loud, silence stays silent and noise isn't raised.
+	// The clip without lines ends up 10 dB under the one with lines, silence stays silent and noise isn't raised.
 	loud, quiet := level(t, file, 0.3, 1.7), level(t, file, 3.7, 4.3)
-	if math.Abs(loud-quiet) > 1.5 || loud < -22 {
+	if math.Abs(loud-quiet-10) > 1.5 || loud < -22 {
 		t.Errorf("levels: %g and %g dB", loud, quiet)
 	}
 	if l := level(t, file, 2.2, 3.3); l > -80 {

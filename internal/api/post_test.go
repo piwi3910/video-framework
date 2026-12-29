@@ -242,7 +242,7 @@ func TestMusicStaysUnderTheVoice(t *testing.T) {
 			x := e.finished(ep)
 			file := e.path(x.Media)
 			lufs, peak := loudness(t, file, "")
-			if math.Abs(lufs+16) > 1 || peak > -1.5 {
+			if lufs < -19 || lufs > -15 || peak > -1.5 {
 				t.Errorf("the episode has %g LUFS with a peak of %g dB", lufs, peak)
 			}
 			const low = ",lowpass=400:p=2,lowpass=400:p=2,"
