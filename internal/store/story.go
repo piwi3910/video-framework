@@ -302,9 +302,9 @@ func (t *T) Takes(shotID string) ([]domain.Take, error) {
 
 func (t *T) Take(id string) (k domain.Take, err error) {
 	var spec, find, c string
-	var media sql.NullString
-	if err = t.one(`SELECT id, shot_id, number, round, status, prompt, seed, change, spec, media_id, findings, created_at FROM takes WHERE id=?`, []any{id},
-		&k.ID, &k.ShotID, &k.Number, &k.Round, &k.Status, &k.Prompt, &k.Seed, &k.Change, &spec, &media, &find, &c); err != nil {
+	var media, voice sql.NullString
+	if err = t.one(`SELECT id, shot_id, number, round, status, prompt, seed, change, spec, media_id, findings, created_at, quality, voice_id FROM takes WHERE id=?`, []any{id},
+		&k.ID, &k.ShotID, &k.Number, &k.Round, &k.Status, &k.Prompt, &k.Seed, &k.Change, &spec, &media, &find, &c, &k.Quality, &voice); err != nil {
 		return
 	}
 	k.CreatedAt = parse(c)
@@ -321,6 +321,13 @@ func (t *T) Take(id string) (k domain.Take, err error) {
 		}
 		k.Media = &f
 	}
+	if voice.Valid {
+		f, err := t.File(voice.String)
+		if err != nil {
+			return k, err
+		}
+		k.Voice = &f
+	}
 	return
 }
 
@@ -330,8 +337,11 @@ func (t *T) CreateTake(k domain.Take) (domain.Take, error) {
 		return k, err
 	}
 	k.ID = NewID()
-	if err := t.exec(`INSERT INTO takes(id, shot_id, number, round, status, prompt, seed, change, spec, findings, created_at) SELECT ?, ?, COALESCE(MAX(number),0)+1, ?, ?, '', ?, ?, ?, '[]', ? FROM takes WHERE shot_id=?`,
-		k.ID, k.ShotID, k.Round, domain.TakeGenerating, k.Seed, k.Change, toJSON(k.Spec), now(), k.ShotID); err != nil {
+	if k.Quality == "" {
+		k.Quality = domain.QualityFinal
+	}
+	if err := t.exec(`INSERT INTO takes(id, shot_id, number, round, status, prompt, seed, change, spec, findings, created_at, quality) SELECT ?, ?, COALESCE(MAX(number),0)+1, ?, ?, '', ?, ?, ?, '[]', ?, ? FROM takes WHERE shot_id=?`,
+		k.ID, k.ShotID, k.Round, domain.TakeGenerating, k.Seed, k.Change, toJSON(k.Spec), now(), k.Quality, k.ShotID); err != nil {
 		return k, err
 	}
 	t.Emit("take", k.ID, p.ID)
@@ -353,5 +363,7 @@ func (t *T) SaveTake(k domain.Take) error {
 	}
 	t.Emit("take", k.ID, p.ID)
 	t.Emit("shot", k.ShotID, p.ID)
-	return t.exec(`UPDATE takes SET status=?, prompt=?, media_id=?, findings=? WHERE id=?`, k.Status, k.Prompt, media, toJSON(k.Findings), k.ID)
+	return t.exec(`UPDATE takes SET status=?, prompt=?, media_id=?, voice_id=?, findings=? WHERE id=?`, k.Status, k.Prompt, media, fileID(k.Voice), toJSON(k.Findings), k.ID)
 }
+
+func SameSpec(a, b domain.ShotSpec) bool { return toJSON(a) == toJSON(b) }

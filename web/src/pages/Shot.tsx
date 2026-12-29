@@ -9,7 +9,8 @@ import type { CheckOutput, DialogueLine, Finding, ID, LibraryItem, Shot, Take } 
 import { Alert, Badge, Button, Checkbox, CodeBlock, EmptyState, IconButton, Input, Select, Textarea } from '../azrty';
 import { ErrorNote, Load, Media, Page, Section, StatusBadge, UnsavedGuard, useDraft } from '../ui/common';
 import { ago, plural } from '../ui/format';
-import { FINDINGS, KINDS, SHOT_STATUS, TAKE_STATUS } from '../ui/labels';
+import { FINDINGS, KINDS, QUALITY, SHOT_STATUS, TAKE_STATUS } from '../ui/labels';
+import { MarkButton } from '../ui/chat';
 import { DeleteMenu } from '../ui/delete';
 import { FormDialog } from '../ui/overlay';
 import { RunShotDialog } from './Episode';
@@ -109,6 +110,7 @@ function TakeCard({ shot, take }: { shot: Shot; take: Take }) {
       <div className="st-take__body">
         <div className="st-inline st-inline--spread"><h3 className="st-card__title">Take {take.number}</h3>
           <div className="st-inline">
+            <StatusBadge info={QUALITY[take.quality]} />
             <StatusBadge info={TAKE_STATUS[take.status]} />
             <DeleteMenu
               of={`take ${take.number}`} action="Delete take" description={`Deletes take ${take.number}. Its video moves to the trash folder on the server. The approved take can't be deleted.`}
@@ -123,7 +125,8 @@ function TakeCard({ shot, take }: { shot: Shot; take: Take }) {
         <details className="st-details"><summary>Prompt</summary>{take.prompt ? <CodeBlock title="prompt" code={take.prompt} copyable maxHeight={260} /> : <span className="muted">Not written yet.</span>}</details>
         {finished && (
           <div className="st-actions st-tile__foot">
-            <Button size="sm" icon="check" disabled={working} onClick={() => setDialog('approve')}>Approve take</Button>
+            <MarkButton file={take.media!} label={`take ${take.number}`} />
+            {take.quality === 'final' && <Button size="sm" icon="check" disabled={working} onClick={() => setDialog('approve')}>Approve take</Button>}
             <Button size="sm" variant="secondary" icon="x" disabled={working} onClick={() => setDialog('reject')}>Reject take</Button>
             {working && <span className="muted">Wait for the take in progress</span>}
           </div>
@@ -293,6 +296,7 @@ function ShotJobs({ shot }: { shot: Shot }) {
 function NextStep({ shot, takes }: { shot: Shot; takes: Take[] }) {
   if (shot.status !== 'needs_you') return null;
   const passed = takes.find((take) => take.status === 'passed');
+  if (passed && passed.quality !== 'final') return <Alert tone="info" icon="eye" title={passed.quality === 'draft' ? 'The draft is ready' : 'The storyboard is ready'}>Mark what you don't like and tell an agent, or run the shot in final quality.</Alert>;
   if (passed) return <Alert tone="info" icon="eye" title={`Take ${passed.number} passed its checks`}>Look at it, then approve it or reject it with a reason.</Alert>;
   return <Alert tone="warn" title="This shot needs you">No take passed its checks. Approve one anyway, reject one with a reason, or change the description and run the shot again.</Alert>;
 }

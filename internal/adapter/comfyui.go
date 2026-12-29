@@ -41,6 +41,12 @@ type workflow struct {
 	Set   map[string][]string    `json:"set"` // value name -> "node.input" places
 	Lists map[string]listBinding `json:"lists"`
 	Save  string                 `json:"save"` // the node whose file is the result
+	// Speech is what to add when the lips follow a recording: nodes, the input that takes the file, and new connections.
+	Speech *struct {
+		Input string           `json:"input"`
+		Graph map[string]node  `json:"graph"`
+		Wire  map[string][]any `json:"wire"`
+	} `json:"speech"`
 }
 
 func loadWorkflow(name string) (w workflow, err error) {
@@ -52,7 +58,7 @@ func loadWorkflow(name string) (w workflow, err error) {
 }
 
 // build fills the workflow in. files holds the server-side names of the uploaded references.
-func (w workflow) build(r MediaRequest, images, audio []string, prefix string) (map[string]node, error) {
+func (w workflow) build(r MediaRequest, images, audio []string, speech, prefix string) (map[string]node, error) {
 	vals := map[string]any{"prompt": r.Prompt, "width": r.Width, "height": r.Height, "frames": r.Frames, "seed": r.Seed, "prefix": prefix}
 	for name, places := range w.Set {
 		v, ok := vals[name]
@@ -66,6 +72,31 @@ func (w workflow) build(r MediaRequest, images, audio []string, prefix string) (
 				return nil, fmt.Errorf("workflow sets %q, but there is no node %s", name, id)
 			}
 			n.Inputs[in] = v
+		}
+	}
+	if speech != "" {
+		if w.Speech == nil {
+			return nil, fmt.Errorf("this workflow can't follow a recorded voice")
+		}
+		for id, n := range w.Speech.Graph {
+			w.Graph[id] = n
+		}
+		put := func(place string, v any) error {
+			id, in, _ := strings.Cut(place, ".")
+			n, ok := w.Graph[id]
+			if !ok {
+				return fmt.Errorf("the speech part names node %s, which doesn't exist", id)
+			}
+			n.Inputs[in] = v
+			return nil
+		}
+		if err := put(w.Speech.Input, speech); err != nil {
+			return nil, err
+		}
+		for place, from := range w.Speech.Wire {
+			if err := put(place, from); err != nil {
+				return nil, err
+			}
 		}
 	}
 	for list, files := range map[string][]string{"images": images, "audio": audio} {
@@ -210,7 +241,13 @@ func (c ComfyUI) Media(ctx context.Context, m domain.Model, r MediaRequest, resu
 				names[i] = append(names[i], n)
 			}
 		}
-		g, err := w.build(r, names[0], names[1], "studio/"+time.Now().UTC().Format("20060102-150405"))
+		speech := ""
+		if r.Speech != nil {
+			if speech, err = c.upload(ctx, m, *r.Speech); err != nil {
+				return Blob{}, err
+			}
+		}
+		g, err := w.build(r, names[0], names[1], speech, "studio/"+time.Now().UTC().Format("20060102-150405"))
 		if err != nil {
 			return Blob{}, queue.Permanent{Err: err}
 		}

@@ -7,6 +7,7 @@ import { useLiveUpdates } from '../api/events';
 import type { LiveState } from '../api/events';
 import { keys } from '../api/keys';
 import { Icon, IconButton, Logo, Topbar } from '../azrty';
+import { ChatProvider, useChat } from './chat';
 import { Toasts } from './toast';
 
 const ShellContext = createContext<{ topbar: (crumbs: ReactNode[]) => ReactNode }>({ topbar: () => null });
@@ -21,6 +22,12 @@ function useTheme() {
     try { localStorage.setItem('studio-theme', theme); } catch { /* private mode: the choice lasts for this visit */ }
   }, [theme]);
   return [theme, () => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))] as const;
+}
+
+function ChatToggle() {
+  const { place, open, toggle } = useChat();
+  if (!place) return null;
+  return <IconButton icon="message-square" label={open ? 'Hide chat' : 'Talk to an agent'} aria-expanded={open} onClick={toggle} />;
 }
 
 export function Shell() {
@@ -54,6 +61,7 @@ export function Shell() {
             {live === 'reconnecting' ? <Icon name="wifi-off" size={13} /> : <span className="az-dot" />}
             <span className="st-live__label">{LIVE_LABEL[live]}</span>
           </span>
+          <ChatToggle />
           <IconButton icon={theme === 'dark' ? 'sun' : 'moon'} label={theme === 'dark' ? 'Use light theme' : 'Use dark theme'} onClick={toggleTheme} />
         </Topbar>
       </div>
@@ -69,6 +77,7 @@ export function Shell() {
   return (
     <ShellContext value={context}>
       <a className="st-skip" href="#content">Skip to content</a>
+      <ChatProvider>{(panel) => (
       <div className="st-shell">
         {menuOpen && <div className="st-scrim" onClick={() => setMenuOpen(false)} />}
         <aside id="sidebar" className={`az-sidebar st-sidebar${menuOpen ? ' st-sidebar--open' : ''}`}>
@@ -88,7 +97,9 @@ export function Shell() {
           </nav>
         </aside>
         <div className="st-main"><Outlet /></div>
+        {panel}
       </div>
+      )}</ChatProvider>
       <Toasts />
       <ScrollRestoration />
     </ShellContext>

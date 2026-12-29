@@ -61,7 +61,7 @@ func (t *T) dropFiles(ids []string) error {
 	for _, id := range ids {
 		var path string
 		var uses int
-		err := t.one(`SELECT path, (SELECT COUNT(*) FROM version_files WHERE file_id=?1) + (SELECT COUNT(*) FROM takes WHERE media_id=?1) + (SELECT COUNT(*) FROM exports WHERE media_id=?1) FROM files WHERE id=?1`, []any{id}, &path, &uses)
+		err := t.one(`SELECT path, (SELECT COUNT(*) FROM version_files WHERE file_id=?1) + (SELECT COUNT(*) FROM takes WHERE media_id=?1 OR voice_id=?1) + (SELECT COUNT(*) FROM exports WHERE media_id=?1) FROM files WHERE id=?1`, []any{id}, &path, &uses)
 		if err != nil {
 			return err
 		}
@@ -116,10 +116,14 @@ func (t *T) DeleteTake(id string) error {
 	if err := t.exec(`DELETE FROM takes WHERE id=?`, id); err != nil {
 		return err
 	}
-	if k.Media != nil {
-		if err := t.dropFiles([]string{k.Media.ID}); err != nil {
-			return err
+	files := []string{}
+	for _, f := range []*domain.AssetFile{k.Media, k.Voice} {
+		if f != nil {
+			files = append(files, f.ID)
 		}
+	}
+	if err := t.dropFiles(files); err != nil {
+		return err
 	}
 	if s.TakeCount == 1 && s.Status == domain.ShotNeedsYou { // nothing is left to decide on
 		if err := t.SetShotStatus(s.ID, domain.ShotDraft, nil); err != nil {
@@ -146,7 +150,7 @@ func (t *T) dropShots(projectID, where string, arg any) error {
 	if err := t.notExporting(`json_extract(e.value, '$.shot_id') IN `+pick, arg); err != nil {
 		return err
 	}
-	files, err := all(t, scanID, `SELECT media_id FROM takes WHERE media_id IS NOT NULL AND shot_id IN `+pick, arg)
+	files, err := all(t, scanID, `SELECT media_id FROM takes WHERE media_id IS NOT NULL AND shot_id IN `+pick+` UNION SELECT voice_id FROM takes WHERE voice_id IS NOT NULL AND shot_id IN `+pick, arg)
 	if err != nil {
 		return err
 	}
@@ -299,6 +303,7 @@ func (t *T) DeleteProject(id, confirm string) error {
 		`DELETE FROM shots WHERE scene_id IN `+scs,
 		`DELETE FROM scenes WHERE episode_id IN `+eps,
 		`DELETE FROM episodes WHERE project_id=?1`,
+		`DELETE FROM messages WHERE project_id=?1`,
 		`DELETE FROM version_files WHERE version_id IN (SELECT id FROM versions WHERE item_id IN `+its+`)`,
 		`DELETE FROM versions WHERE item_id IN `+its,
 		`UPDATE items SET parent_id=NULL WHERE project_id=?1`,

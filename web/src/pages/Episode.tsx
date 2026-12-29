@@ -67,7 +67,7 @@ export function RunShotDialog({ shot, onClose }: { shot: Shot; onClose: () => vo
   const run = useAction((options: RunOptions) => api.runShot(shot.id, options), {
     stale: [['jobs'], keys.queue, keys.shot(shot.id), keys.shots(shot.scene_id)], done: (jobs) => `Shot ${shot.number}: ${plural(jobs.length, 'job')} queued`, shown: true,
   });
-  return <RunDialog title={`Run shot ${shot.number}`} description="Makes a take, checks it, and tries again with one change if it fails. At most three takes." submitLabel="Run shot" onRun={run.mutateAsync} onClose={onClose} />;
+  return <RunDialog title={`Run shot ${shot.number}`} submitLabel="Run shot" onRun={run.mutateAsync} onClose={onClose} />;
 }
 
 function ShotCard({ projectId, shot }: { projectId: ID; shot: Shot }) {
@@ -144,7 +144,8 @@ export default function Episode() {
   // There is no endpoint for one episode, so it comes from the list.
   const episodes = useEpisodes(projectId);
   const scenes = useScenes(episodeId);
-  const [dialog, setDialog] = useState<'edit' | 'scene' | null>(null);
+  const [dialog, setDialog] = useState<'edit' | 'scene' | 'run' | null>(null);
+  const run = useAction((options: RunOptions) => api.runEpisode(episodeId, options), { stale: [['jobs'], keys.queue, ['scenes']], done: (jobs) => `${plural(jobs.length, 'job')} queued`, shown: true });
   const episode = episodes.data?.find((e) => e.id === episodeId);
   const title = episode ? `${episode.number}. ${episode.title}` : 'Episode';
   const add = <Button icon="plus" onClick={() => setDialog('scene')}>Add scene</Button>;
@@ -154,6 +155,7 @@ export default function Episode() {
       actions={episode && (
         <>
           <Button variant="secondary" icon="pencil" onClick={() => setDialog('edit')}>Edit episode</Button>{add}
+          <Button variant="secondary" icon="play" onClick={() => setDialog('run')}>Run episode</Button>
           <DeleteMenu
             of="this episode" action="Delete episode" description="Deletes the episode with its scenes, shots, takes and exports. The videos move to the trash folder on the server. The library stays."
             run={() => api.deleteEpisode(episode.id)} stale={[['projects']]} done={`Episode ${episode.number} deleted`} leaveTo={`/projects/${projectId}`}
@@ -176,6 +178,7 @@ export default function Episode() {
             </>
           )}
       </Load>
+      {dialog === 'run' && <RunDialog title="Run episode" description="Runs every shot that does not have this quality yet, or that changed since. Approved shots are left alone." submitLabel="Run episode" quality="storyboard" onRun={run.mutateAsync} onClose={() => setDialog(null)} />}
       {dialog === 'scene' && <SceneDialog episodeId={episodeId} onClose={() => setDialog(null)} />}
       {dialog === 'edit' && episode && <EpisodeDialog projectId={projectId} episode={episode} onClose={() => setDialog(null)} />}
     </Page>

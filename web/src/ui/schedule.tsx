@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { RunOptions } from '../api/client';
+import type { Quality } from '../api/types';
 import { Input, SegmentedControl } from '../azrty';
 import { FormDialog } from './overlay';
 
@@ -51,16 +52,33 @@ export function ScheduleFields({ value, onChange, nowHint = 'Starts as soon as a
   );
 }
 
-export function RunDialog({ title, description, submitLabel = 'Run', onRun, onClose }: {
-  title: string; description?: string; submitLabel?: string; onRun: (options: RunOptions) => Promise<unknown>; onClose: () => void;
+const QUALITY_HINT: Record<Quality, string> = {
+  storyboard: 'One picture per shot, in seconds. Good for trying the story.',
+  draft: 'A small clip with voice and movement. Goes before finals in the queue.',
+  final: 'Full size with all checks. Tries again with one change if a check fails, at most three times.',
+};
+
+export function RunDialog({ title, description, submitLabel = 'Run', quality: first = 'final', onRun, onClose }: {
+  title: string; description?: string; quality?: Quality; submitLabel?: string; onRun: (options: RunOptions) => Promise<unknown>; onClose: () => void;
 }) {
   const [schedule, setSchedule] = useState(NOW);
+  const [quality, setQuality] = useState<Quality>(first);
   return (
     <FormDialog
       title={title} {...(description ? { description } : {})}
       submitLabel={schedule.later ? 'Schedule' : submitLabel} submitIcon={schedule.later ? 'calendar-clock' : 'play'}
-      onSubmit={() => onRun(toRunOptions(schedule))} onClose={onClose}
+      onSubmit={() => onRun({ ...toRunOptions(schedule), quality })} onClose={onClose}
     >
+      <div className="st-field">
+        <span className="az-field__label">Quality</span>
+        <div onClick={(event) => event.preventDefault()}>
+          <SegmentedControl
+            aria-label="Quality" value={quality} onChange={(choice) => setQuality(choice as Quality)}
+            options={[{ value: 'storyboard', label: 'Storyboard' }, { value: 'draft', label: 'Draft' }, { value: 'final', label: 'Final' }]}
+          />
+        </div>
+        <span className="az-field__hint">{QUALITY_HINT[quality]}</span>
+      </div>
       <ScheduleFields value={schedule} onChange={setSchedule} />
     </FormDialog>
   );

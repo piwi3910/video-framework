@@ -3,6 +3,7 @@ package adapter
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -128,5 +129,19 @@ func TestOpenAI(t *testing.T) {
 	m.Options = nil
 	if _, err := (OpenAI{}).Chat(context.Background(), m, ChatRequest{}); err == nil || !strings.Contains(err.Error(), "401") {
 		t.Fatal(err)
+	}
+}
+
+func TestWorkflowFollowsARecordedVoice(t *testing.T) {
+	w, err := loadWorkflow("h3-reference-video")
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := w.build(MediaRequest{Kind: "video", Frames: 124}, nil, nil, "line.wav", "x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g["20"].Inputs["audio"] != "line.wav" || fmt.Sprint(g["11"].Inputs["conditioning"]) != "[21 0]" || fmt.Sprint(g["15"].Inputs["audio"]) != "[20 0]" {
+		t.Errorf("wiring: %v %v %v", g["20"], g["11"], g["15"])
 	}
 }

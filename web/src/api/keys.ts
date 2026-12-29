@@ -15,6 +15,7 @@ export const keys = {
   shots: (sceneId: ID) => ['scenes', sceneId, 'shots'] as const,
   shot: (id: ID) => ['shots', id] as const,
   takes: (shotId: ID) => ['shots', shotId, 'takes'] as const,
+  thread: (agent: string, targetId: ID) => ['chat', targetId, agent] as const,
   jobs: (filter: JobFilter) => ['jobs', 'list', filter] as const,
   job: (id: ID) => ['jobs', 'one', id] as const,
   queue: ['queue'] as const,
@@ -47,6 +48,8 @@ export function invalidationsFor(event: ChangeEvent): Invalidation[] {
       return [{ queryKey: keys.shot(id) }, { queryKey: ['scenes'] }, inProject('items'), { queryKey: ['exports'] }];
     case 'take':
       return [{ queryKey: ['shots'] }, { queryKey: ['scenes'] }, { queryKey: ['exports'] }];
+    case 'message':
+      return [{ queryKey: ['chat', id] }];
     case 'export':
       return [{ queryKey: ['exports'] }];
     case 'job':

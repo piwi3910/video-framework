@@ -98,6 +98,18 @@ func FrameSize(aspect string) (w, h int, err error) {
 	return 0, 0, domain.Bad("Aspect must be 16:9, 9:16 or 1:1.")
 }
 
+// DraftSize is about 40% of the pixels, for takes that only have to show the story.
+func DraftSize(aspect string) (w, h int, err error) {
+	switch aspect {
+	case "16:9":
+		return 864, 480, nil
+	case "9:16":
+		return 480, 864, nil
+	}
+	_, _, err = FrameSize(aspect)
+	return 640, 640, err
+}
+
 // ExportSize is the size of a finished episode: what YouTube, TikTok and Instagram ask for.
 func ExportSize(aspect string) (w, h int, err error) {
 	switch aspect {

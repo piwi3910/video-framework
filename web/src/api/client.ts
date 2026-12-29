@@ -63,7 +63,8 @@ const del = <R = void>(path: string) => request<R>('DELETE', path);
 export type ProjectInput = Partial<Pick<T.Project, 'name' | 'description' | 'style' | 'aspect' | 'language'>>;
 export interface ItemInput { kind: T.ItemKind; name: string; parent_id?: T.ID | null; description?: string; rules?: string[] }
 export type ItemPatch = Partial<Omit<ItemInput, 'kind'>> & { note?: string };
-export interface RunOptions { priority?: number; run_after?: T.Time | null }
+export interface RunOptions { priority?: number; run_after?: T.Time | null; quality?: T.Quality }
+export interface ChatInput { agent: T.AgentRole; target: T.ChatTarget; target_id: T.ID; text: string; marks?: T.Mark[]; picture?: Blob | null; marked?: Blob | null }
 export interface ShotInput { title?: string; spec?: T.ShotSpec; item_ids?: T.ID[] }
 export type ModelInput = Omit<T.Model, 'id'>;
 export type PoolInput = Pick<T.Pool, 'name' | 'slots'>;
@@ -113,6 +114,19 @@ export const api = {
   deleteScene: (id: T.ID) => del(`/scenes/${id}`),
   writeScene: (id: T.ID, body: { brief: string; shots?: number } & RunOptions) => post<T.Job>(`/scenes/${id}/write`, body),
   runScene: (id: T.ID, body: RunOptions) => post<T.Job[]>(`/scenes/${id}/run`, body),
+
+  runEpisode: (id: T.ID, body: RunOptions) => post<T.Job[]>(`/episodes/${id}/run`, body),
+
+  thread: (projectId: T.ID, agent: T.AgentRole, targetId: T.ID) => get<T.Message[]>(`/projects/${projectId}/chat/${agent}/${targetId}`),
+  say: (projectId: T.ID, { marks, picture, marked, ...rest }: ChatInput) => {
+    const form = new FormData();
+    for (const [key, value] of Object.entries(rest)) form.append(key, value);
+    if (marks?.length) form.append('marks', JSON.stringify(marks));
+    if (picture) form.append('picture', picture, 'picture.jpg');
+    if (marked) form.append('marked', marked, 'marked.jpg');
+    return post<T.Message[]>(`/projects/${projectId}/chat`, form);
+  },
+  applyMessage: (id: T.ID, quality?: T.Quality) => post<T.Message>(`/messages/${id}/apply`, quality ? { quality } : {}),
 
   shots: (sceneId: T.ID) => get<T.Shot[]>(`/scenes/${sceneId}/shots`),
   createShot: (sceneId: T.ID, body: ShotInput & { title: string }) => post<T.Shot>(`/scenes/${sceneId}/shots`, body),

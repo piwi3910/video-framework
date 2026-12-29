@@ -221,5 +221,46 @@
     "verbose": false
    }
   }
+ },
+ "speech": {
+  "input": "20.audio",
+  "graph": {
+   "20": {
+    "class_type": "LoadAudio",
+    "inputs": {}
+   },
+   "21": {
+    "class_type": "MiniMaxH3AddGuide",
+    "inputs": {
+     "positive": [
+      "7",
+      0
+     ],
+     "latent": [
+      "7",
+      1
+     ],
+     "frame_idx": 0,
+     "audio_vae": [
+      "4",
+      0
+     ],
+     "audio": [
+      "20",
+      0
+     ]
+    }
+   }
+  },
+  "wire": {
+   "11.conditioning": [
+    "21",
+    0
+   ],
+   "15.audio": [
+    "20",
+    0
+   ]
+  }
  }
 }
