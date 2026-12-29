@@ -80,6 +80,13 @@ def check_set(s) -> dict:
         for p in s["openings"][:i]:
             if p["wall"] == o["wall"] and abs(p["center"] - o["center"]) < (p["width"] + o["width"]) / 2 and p["bottom"] < o["bottom"] + o["height"] and o["bottom"] < p["bottom"] + p["height"]:
                 raise BadSet(f"{name} overlaps {p['name']} in the {o['wall']} wall.")
+    for t in room.get("tiles", []):
+        if t["wall"] not in walls:
+            raise BadSet(f"There are tiles on the {t['wall']} wall, which this place doesn't have.")
+        if not 0 <= t["from"] < t["to"] <= (w if t["wall"] in ("back", "front") else d) + 1e-6 or not 0 <= t["bottom"] < t["top"] <= h + 1e-6:
+            raise BadSet(f"The tiles on the {t['wall']} wall don't fit on it. from is less than to, and bottom is less than top.")
+    if "floor_accent" in room and w * d > 200:
+        raise BadSet("floor_accent is for rooms of up to 200 square metres.")
     for o in s["objects"]:
         x, y, z = o["at"]
         fx, fy = footprint(o)
@@ -104,6 +111,15 @@ def check_set(s) -> dict:
     for c in s["cameras"]:
         check_camera(c, s, f"The camera {c['name']!r}")
     return s
+
+
+def overlap(o: dict, p: dict) -> float:
+    """The part of o, 0 to 1, that is inside p. Two things in the same place are one thing described twice."""
+    (ax, ay), (bx, by), part = footprint(o), footprint(p), 1.0
+    for (a, x), (b, y) in (((o["at"][0], ax), (p["at"][0], bx)), ((o["at"][1], ay), (p["at"][1], by)),
+                           ((o["at"][2] + o["size"][2] / 2, o["size"][2] / 2), (p["at"][2] + p["size"][2] / 2, p["size"][2] / 2))):
+        part *= max(0.0, min(a + x, b + y) - max(a - x, b - y)) / (2 * x)
+    return part
 
 
 def fit(s) -> dict:
@@ -144,6 +160,17 @@ def fit(s) -> dict:
             o["size"][2] = min(o["size"][2], h)
             o["at"][2] = min(o["at"][2], h - o["size"][2])
         o["at"][2] = max(o["at"][2], 0)
+    s["objects"] = [o for i, o in enumerate(s["objects"]) if not any(overlap(o, p) > 0.6 for p in s["objects"][:i])]
+    tiles = []
+    for t in room.pop("tiles", []):
+        length = w if t["wall"] in ("back", "front") else d
+        t["from"], t["to"], t["bottom"], t["top"] = min(t["from"], length), min(t["to"], length), min(t["bottom"], h), min(t["top"], h)
+        if t["wall"] in walls and t["from"] < t["to"] and t["bottom"] < t["top"]:
+            tiles.append(t)
+    if tiles:
+        room["tiles"] = tiles
+    if w * d > 200:
+        room.pop("floor_accent", None)
     for m in s["marks"]:
         if walls:
             m["at"] = [keep(m["at"][0], 0.3, w - 0.3), keep(m["at"][1], 0.3, d - 0.3)]

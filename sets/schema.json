@@ -14,7 +14,22 @@
     "floor_color": {"$ref": "#/$defs/color"},
     "ceiling_color": {"$ref": "#/$defs/color"},
     "walls": {"type": "array", "maxItems": 4, "description": "The walls that exist. Leave it out for a normal room, or send an empty list outdoors.", "items": {"$ref": "#/$defs/wall"}},
-    "ceiling": {"type": "boolean", "description": "false outdoors"}
+    "ceiling": {"type": "boolean", "description": "false outdoors"},
+    "floor_accent": {"$ref": "#/$defs/color", "description": "Makes a tiled floor with small diamonds of this colour"},
+    "tiles": {
+     "type": "array", "maxItems": 4, "description": "Thin tiles flat on a wall, such as a splashback above a worktop. Never build tiles from objects",
+     "items": {
+      "type": "object", "additionalProperties": false, "required": ["wall", "from", "to", "bottom", "top", "color"],
+      "properties": {
+       "wall": {"$ref": "#/$defs/wall"},
+       "from": {"type": "number", "minimum": 0, "maximum": 40, "description": "Where the tiles start along the wall: x on the back and front walls, y on the left and right walls"},
+       "to": {"type": "number", "minimum": 0, "maximum": 40},
+       "bottom": {"type": "number", "minimum": 0, "maximum": 15},
+       "top": {"type": "number", "minimum": 0, "maximum": 15},
+       "color": {"$ref": "#/$defs/color"}
+      }
+     }
+    }
    }
   },
   "openings": {
@@ -30,7 +45,8 @@
      "bottom": {"type": "number", "minimum": 0, "maximum": 15, "description": "Height of the lower edge, 0 for a door"},
      "width": {"type": "number", "minimum": 0.1, "maximum": 20},
      "height": {"type": "number", "minimum": 0.1, "maximum": 15},
-     "color": {"$ref": "#/$defs/color"}
+     "color": {"$ref": "#/$defs/color"},
+     "curtains": {"$ref": "#/$defs/color", "description": "Thin curtains of this colour hang at both sides. Never build curtains from objects"}
     }
    }
   },
@@ -41,7 +57,7 @@
     "required": ["name", "shape", "at", "size", "color"],
     "properties": {
      "name": {"$ref": "#/$defs/name"},
-     "shape": {"type": "string", "enum": ["box", "cylinder", "sphere", "bowl", "counter", "cupboard", "sink", "table", "chair", "shelf", "bed", "sofa", "lamp"]},
+     "shape": {"type": "string", "enum": ["box", "cylinder", "sphere", "bowl", "counter", "cupboard", "sink", "table", "chair", "shelf", "bed", "sofa", "lamp"], "description": "counter is a whole kitchen unit from the floor up: lower cupboards with doors in color and a worktop in accent. cupboard has doors in color, for wall cupboards, fridges and wardrobes. sink comes with its tap, and its height is that of the tap"},
      "at": {"$ref": "#/$defs/point", "description": "Middle of the underside"},
      "size": {"$ref": "#/$defs/size"},
      "turn": {"type": "number", "minimum": -360, "maximum": 360, "description": "Degrees anticlockwise from above. At 0 the front faces the front wall (y = 0), at 90 the right wall, at 180 the back wall, at 270 the left wall."},

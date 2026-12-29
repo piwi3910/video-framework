@@ -106,6 +106,8 @@ class Builder:
                 self.wall(side)
         if ceiling and not any(e[2] > h for e in eyes):
             self.solid("box", (w / 2, d / 2, h), (w + 2 * WALL, d + 2 * WALL, WALL), r["ceiling_color"])
+        if walls and "floor_accent" in r:
+            self.floor()
         for o in self.set["objects"]:
             self.object(o)
 
@@ -128,6 +130,9 @@ class Builder:
             self.panel(p, a, b, z, h, flip)
         for o in holes:
             self.opening(p, o, flip)
+        for t in self.room.get("tiles", []):
+            if t["wall"] == side:
+                self.tiles(p, t, flip)
 
     def panel(self, parent, a, b, low, high, flip):
         if high - low > 1e-4:
@@ -157,6 +162,33 @@ class Builder:
                 bar(c, z + t, thin, h - 2 * t, bd=0.04)
             elif w > 0.9:
                 bar(c, z + t, thin, h - 2 * t, bd=0.04)
+
+        if o["kind"] != "opening" and "curtains" in o:
+            each, rail = w * 0.24, z + h + 0.06
+            self.solid("cylinder", (c, -flip * 0.09, rail), (0.02, 0.02, 0.02), "#8a6a3a", parent)
+            bar(c, rail + 0.03, w + 0.24, 0.02, -flip * 0.09, 0.02, "#8a6a3a")
+            for s in (-1, 1):  # folds, so it reads as cloth
+                for i in range(5):
+                    bar(c + s * (w / 2 + 0.06 - each * (i + 0.5) / 5), max(0.02, z - 0.08), each / 5, rail + 0.03 - max(0.02, z - 0.08), -flip * (0.07 + 0.03 * (i % 2)), 0.03, o["curtains"])
+
+    def tiles(self, parent, t, flip):
+        a, b, low, high, size = t["from"], t["to"], t["bottom"], t["top"], 0.15
+        self.solid("box", ((a + b) / 2, -flip * 0.004, low), (b - a, 0.008, high - low), t["color"], parent)
+        joint = shade(t["color"], 0.82)
+        for i in range(1, min(80, math.ceil((high - low) / size))):
+            self.solid("box", ((a + b) / 2, -flip * 0.009, low + i * size), (b - a, 0.002, 0.005), joint, parent)
+        for i in range(1, min(80, math.ceil((b - a) / size))):
+            self.solid("box", (a + i * size, -flip * 0.009, low), (0.005, 0.002, high - low), joint, parent)
+
+    def floor(self):
+        w, d, size, color = self.room["width"], self.room["depth"], 0.4, self.room["floor_accent"]
+        joint = shade(self.room["floor_color"], 0.85)
+        for i in range(1, math.ceil(w / size)):
+            self.solid("box", (i * size, d / 2, 0), (0.006, d, 0.001), joint)
+        for i in range(1, math.ceil(d / size)):
+            self.solid("box", (w / 2, i * size, 0), (w, 0.006, 0.001), joint)
+            for k in range(1, math.ceil(w / size)):
+                self.solid("box", (k * size, i * size, 0), (0.09, 0.09, 0.002), color, tilt=(0, 0, math.pi / 4))
 
     # --- Furniture. In every preset the front is towards -y and the origin is in the middle of the underside.
 

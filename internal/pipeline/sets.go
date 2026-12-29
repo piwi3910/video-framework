@@ -21,7 +21,7 @@ import (
 )
 
 // setLook goes into the names of stored set pictures. Raise it when sets/render.py draws differently.
-const setLook = 1
+const setLook = 2
 
 // Mannequins get these colours in the order of the actors, and the prompt names them.
 var mannequins = []struct{ name, color string }{
@@ -428,7 +428,28 @@ func (p *Pipeline) BuildSet(t *store.T, itemID, note string, w When) (domain.Job
 const (
 	maxSetPictures = 4
 	setTries       = 6 // each takes seconds, and most refusals are one object a little too far
+	setLooks       = 2 // times the builder compares a render with the pictures
 )
+
+// setViews renders the set from its first two cameras.
+func (p *Pipeline) setViews(ctx context.Context, projectID string, set json.RawMessage) (out []adapter.Blob, err error) {
+	var code struct {
+		Cameras []struct {
+			Name string `json:"name"`
+		} `json:"cameras"`
+	}
+	if err = json.Unmarshal(set, &code); err != nil {
+		return
+	}
+	for _, c := range code.Cameras[:min(2, len(code.Cameras))] {
+		b, err := p.askSets(ctx, projectID, adapter.SetRequest{Action: adapter.SetStill, Set: set, Camera: c.Name, Width: 768, Height: 768})
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, b)
+	}
+	return
+}
 
 func (p *Pipeline) buildSet(ctx context.Context, r queue.Run) (res queue.Result, err error) {
 	l, err := p.load(ctx, r.Job)
@@ -457,6 +478,7 @@ func (p *Pipeline) buildSet(ctx context.Context, r queue.Run) (res queue.Result,
 	if err != nil {
 		return
 	}
+	real := images
 	var q strings.Builder
 	var example bytes.Buffer
 	if err = json.Compact(&example, sets.Example); err != nil {
@@ -473,8 +495,20 @@ func (p *Pipeline) buildSet(ctx context.Context, r queue.Run) (res queue.Result,
 		fmt.Fprintf(&q, "\n%s\n", sentence(in.Note))
 	}
 	ask := q.String()
+	looks, best, notes := 0, json.RawMessage(nil), []string{}
+	done := func(try int) (queue.Result, error) {
+		set := best
+		return queue.Result{Output: map[string]any{"tries": try, "looks": looks, "stopped": notes, "set": set}, Apply: func(t *store.T) error {
+			_, err := t.SaveSet(i.ID, set)
+			return err
+		}}, nil
+	}
 	for try := 1; ; try++ {
 		set, err := chat[json.RawMessage](ctx, l, adapter.ChatRequest{User: ask, Images: images, Schema: schema, MaxTokens: 8000})
+		if err != nil && best != nil && ctx.Err() == nil { // a correction may fail: the set before it is fine
+			notes = append(notes, err.Error())
+			return done(try)
+		}
 		if err != nil {
 			return res, err
 		}
@@ -488,6 +522,10 @@ func (p *Pipeline) buildSet(ctx context.Context, r queue.Run) (res queue.Result,
 			ask = fmt.Sprintf("%s\nYour last answer was refused: %s\nSend the whole set again. Move or resize that object so it fits, or leave it out if it isn't needed. The refused answer:\n%s\n", q.String(), bad.Msg, set)
 			continue
 		}
+		if err != nil && best != nil && ctx.Err() == nil {
+			notes = append(notes, err.Error())
+			return done(try)
+		}
 		if err != nil {
 			return res, err
 		}
@@ -495,9 +533,19 @@ func (p *Pipeline) buildSet(ctx context.Context, r queue.Run) (res queue.Result,
 			return res, fmt.Errorf("the sets service sent a set that can't be read: %w", err)
 		}
 		set = buf2.Bytes()
-		return queue.Result{Output: map[string]any{"tries": try, "set": set}, Apply: func(t *store.T) error {
-			_, err := t.SaveSet(i.ID, set)
-			return err
-		}}, nil
+		same := bytes.Equal(best, set)
+		best = set
+		if looks == setLooks || same || try >= setTries || len(images) == 0 {
+			return done(try)
+		}
+		// The model can't see what its numbers look like, so it gets a render beside the real pictures.
+		seen, err := p.setViews(ctx, l.project.ID, set)
+		if err != nil {
+			notes = append(notes, err.Error())
+			return done(try)
+		}
+		looks++
+		images = append(slices.Clip(real), seen...)
+		ask = fmt.Sprintf("%s\nThis is your set so far:\n%s\n\nThe last %d pictures are plain renders of it. The pictures before them show the real place. Compare them part by part: what covers something it shouldn't, floats, stands at the wrong height or on the wrong side, has the wrong size or colour, or is missing? Correct that, keep what is right, and send the whole set again.\n", q.String(), set, len(seen))
 	}
 }

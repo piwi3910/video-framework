@@ -69,7 +69,7 @@ def test_bad_shots(kitchen, q, says):
 
 
 def test_outdoors(kitchen):
-    kitchen["room"].update(walls=[], ceiling=False)
+    kitchen["room"].update(walls=[], ceiling=False, tiles=[])
     kitchen["openings"] = []
     check_set(kitchen)
 
@@ -86,3 +86,12 @@ def test_fit_moves_things_back_into_the_room():
     check_set(out)
     assert len(out["objects"]) == len(s["objects"]) and out["objects"][-1]["name"].endswith(" 2")
     assert s["marks"][0]["at"] == [30, 30], "the input stays as it was"
+
+
+def test_fit_leaves_out_what_is_there_twice(kitchen):
+    twin = {**kitchen["objects"][0], "name": "lower cupboards", "shape": "cupboard"}
+    kitchen["objects"].append(twin)
+    kitchen["room"]["tiles"].append({"wall": "back", "from": 3, "to": 1, "bottom": 0, "top": 1, "color": "#ffffff"})
+    out = fit(kitchen)
+    assert "lower cupboards" not in [o["name"] for o in out["objects"]] and "sink" in [o["name"] for o in out["objects"]]
+    assert len(out["room"]["tiles"]) == 1
