@@ -1,8 +1,7 @@
 #!/bin/bash
 # The checks service, on the CPU. Its packages and models stay in the studio folder.
 set -euo pipefail
-export DEBIAN_FRONTEND=noninteractive
-apt-get update -qq && apt-get install -y -qq --no-install-recommends ffmpeg >/dev/null
+bash /studio/deploy/ffmpeg.sh
 D=/studio/checks
 mkdir -p $D/models $D/home && chown -R 1000:1000 $D
 exec setpriv --reuid=1000 --regid=1000 --clear-groups --no-new-privs env HOME=$D/home CHECKS_MODELS=$D/models PYTHONUNBUFFERED=1 bash -c "
