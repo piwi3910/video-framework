@@ -45,7 +45,7 @@ func TestReferenceClipIsTakenApart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	g, err := w.build(MediaRequest{Prompt: "p"}, map[string][]string{"images": {"a.png"}, "videos": {"a.mp4"}}, "x")
+	g, err := w.build(MediaRequest{Prompt: "p"}, map[string][]string{"images": {"a.png"}, "videos": {"a.mp4"}}, "", "x")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +55,7 @@ func TestReferenceClipIsTakenApart(t *testing.T) {
 	if frames.Class != "GetVideoComponents" || g[from[0].(string)].Class != "LoadVideo" || g[from[0].(string)].Inputs["file"] != "a.mp4" {
 		t.Fatalf("%+v", g)
 	}
-	if _, err := w.build(MediaRequest{}, map[string][]string{"videos": {"1", "2", "3", "4"}}, "x"); err == nil || !strings.Contains(err.Error(), "at most 3") {
+	if _, err := w.build(MediaRequest{}, map[string][]string{"videos": {"1", "2", "3", "4"}}, "", "x"); err == nil || !strings.Contains(err.Error(), "at most 3") {
 		t.Fatal(err)
 	}
 }

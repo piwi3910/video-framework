@@ -295,3 +295,23 @@ func BuildPrompt(p domain.Project, spec domain.ShotSpec, refs []RefItem) (out Pr
 	}
 	return out, nil
 }
+
+// stillPrompt asks for one picture of the shot: who is there, where, and what happens.
+func stillPrompt(l loaded) (string, error) {
+	spec := l.take.Spec
+	spec.Dialogue = nil // the words would be painted into the picture
+	pr, err := BuildPrompt(l.project, spec, l.refs)
+	if err != nil {
+		return "", err
+	}
+	part := func(name string) string {
+		_, s, _ := strings.Cut(pr.Text, name+":\n")
+		s, _, _ = strings.Cut(s, "\n\n")
+		return s
+	}
+	out := "One still frame from a film. " + part("detailed_description") + "\n" + part("subject_definitions")
+	if pr.Layout != "" { // says that the plain set picture is only a layout
+		out += "\n" + part("retention_analysis")
+	}
+	return out, nil
+}

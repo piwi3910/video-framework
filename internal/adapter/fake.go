@@ -3,12 +3,14 @@ package adapter
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"hash/fnv"
 	"image"
 	"image/color"
 	"image/png"
+	"math"
 	"regexp"
 	"strings"
 	"time"
@@ -36,6 +38,7 @@ func (Fake) wait(ctx context.Context, m domain.Model, p Progress) error {
 }
 
 var ruleLine = regexp.MustCompile(`(?m)^(\d+)\. `)
+var shotLine = regexp.MustCompile(`(?m)^Shot (\d+\.\d+) `)
 var itemLine = regexp.MustCompile(`(?m)^- (\w+): (.+)$`)
 
 func (f Fake) Chat(ctx context.Context, m domain.Model, r ChatRequest) (json.RawMessage, error) {
@@ -87,6 +90,14 @@ func (f Fake) Chat(ctx context.Context, m domain.Model, r ChatRequest) (json.Raw
 		return json.RawMessage(practiceSet), nil
 	case domain.RoleRepair:
 		out = map[string]any{"field": "framing", "value": "Close-up at eye level, hands resting on the table", "why": "Keeps both hands still and in view."}
+	case domain.RoleChat:
+		c := []any{}
+		if m := shotLine.FindStringSubmatch(r.User); m != nil {
+			c = append(c, map[string]any{"op": "edit_shot", "shot": m[1], "field": "framing", "value": "Close-up at eye level"})
+		} else if strings.Contains(r.User, "about the library item") {
+			c = append(c, map[string]any{"op": "describe", "value": "A navy work jacket that ends at the waist"})
+		}
+		out = map[string]any{"reply": fmt.Sprintf("I looked at %d pictures. A closer view would help here.", len(r.Images)), "changes": c}
 	default:
 		return nil, fmt.Errorf("the practice model has no answer for %s", r.Role)
 	}
@@ -96,6 +107,9 @@ func (f Fake) Chat(ctx context.Context, m domain.Model, r ChatRequest) (json.Raw
 func (f Fake) Media(ctx context.Context, m domain.Model, r MediaRequest, _ string, p Progress) (Blob, error) {
 	if err := f.wait(ctx, m, p); err != nil {
 		return Blob{}, err
+	}
+	if r.Kind == "speech" {
+		return Blob{"audio/wav", tone(0.3 * float64(len(strings.Fields(r.Prompt))))}, nil
 	}
 	h := fnv.New32a()
 	fmt.Fprint(h, r.Prompt, r.Seed)
@@ -133,4 +147,25 @@ func (f Fake) Measure(ctx context.Context, m domain.Model, _ MeasureRequest) (Me
 
 func (Fake) Test(context.Context, domain.Model) (string, error) {
 	return strings.TrimSpace("The practice model is ready. It makes placeholder pictures, not real renders."), nil
+}
+
+// tone is a WAV file that stands in for a spoken line.
+func tone(seconds float64) []byte {
+	const rate = 24000
+	n := int(seconds * rate)
+	var b bytes.Buffer
+	b.WriteString("RIFF")
+	le := func(v any) { binary.Write(&b, binary.LittleEndian, v) }
+	le(uint32(36 + 2*n))
+	b.WriteString("WAVEfmt ")
+	le(uint32(16))
+	le([]uint16{1, 1})
+	le([]uint32{rate, 2 * rate})
+	le([]uint16{2, 16})
+	b.WriteString("data")
+	le(uint32(2 * n))
+	for i := range n {
+		le(int16(6000 * math.Sin(2*math.Pi*220*float64(i)/rate)))
+	}
+	return b.Bytes()
 }

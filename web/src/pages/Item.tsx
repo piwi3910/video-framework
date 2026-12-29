@@ -11,6 +11,7 @@ import { ErrorNote, Load, Media, Page, Section, UnsavedGuard, useDraft } from '.
 import { ago, fileSize, plural } from '../ui/format';
 import { childKinds, FILE_ROLES, isAudioKind, KINDS } from '../ui/labels';
 import { DeleteMenu } from '../ui/delete';
+import { MarkButton } from '../ui/chat';
 import { FormDialog } from '../ui/overlay';
 import { NOW, ScheduleFields, toRunOptions } from '../ui/schedule';
 import { isActive, JobChain } from './jobs';
@@ -106,6 +107,7 @@ function RoleSlot({ item, role, files, onDelete }: { item: LibraryItem; role: Fi
           <figcaption>
             <span className="st-file__name mono" title={file.name}>{file.name}</span>
             <span className="muted">{fileSize(file.size)}</span>
+            <MarkButton file={file} label={file.name} />
             <IconButton icon="trash-2" label={`Delete ${file.name}`} onClick={() => onDelete(file)} />
           </figcaption>
         </figure>

@@ -45,6 +45,9 @@ type MediaRequest struct {
 	Images        []Blob // reference pictures, in the order the prompt numbers them
 	Audio         []Blob
 	Videos        []Blob
+	Speech        *Blob  // spoken lines for the lips to follow. The clip keeps this sound
+	Says          string // for speech: what the voice sample in Audio says
+	Language      string
 }
 
 type Progress func(fraction float64, externalID string)
@@ -196,8 +199,36 @@ func extractJSON(s string) (json.RawMessage, error) {
 	return json.RawMessage(s[a : b+1]), nil
 }
 
-func (OpenAI) Media(context.Context, domain.Model, MediaRequest, string, Progress) (Blob, error) {
-	return Blob{}, ErrUnsupported
+// Media only makes speech. The fields are those of Qwen3-TTS in vLLM-Omni.
+func (OpenAI) Media(ctx context.Context, m domain.Model, r MediaRequest, _ string, _ Progress) (Blob, error) {
+	if r.Kind != "speech" {
+		return Blob{}, ErrUnsupported
+	}
+	ctx, stop := context.WithTimeout(ctx, time.Duration(optFloat(m, "timeout_s", 120))*time.Second)
+	defer stop()
+	body := map[string]any{"model": m.Model, "input": r.Prompt, "language": r.Language, "seed": r.Seed & 0x7fffffff, "response_format": "wav"}
+	if len(r.Audio) > 0 {
+		body["task_type"] = "Base"
+		body["ref_audio"] = "data:" + r.Audio[0].Mime + ";base64," + base64.StdEncoding.EncodeToString(r.Audio[0].Data)
+		if r.Says != "" {
+			body["ref_text"] = r.Says
+		} else {
+			body["x_vector_only_mode"] = true
+		}
+	}
+	if extra, ok := m.Options["request"].(map[string]any); ok {
+		for k, v := range extra {
+			body[k] = v
+		}
+	}
+	var b []byte
+	if err := call(ctx, m, "POST", "/audio/speech", body, &b); err != nil {
+		return Blob{}, err
+	}
+	if !bytes.HasPrefix(b, []byte("RIFF")) {
+		return Blob{}, fmt.Errorf("%s did not send a WAV file: %.200s", m.Name, b)
+	}
+	return Blob{"audio/wav", b}, nil
 }
 
 func (OpenAI) Measure(context.Context, domain.Model, MeasureRequest) (Measurement, error) {

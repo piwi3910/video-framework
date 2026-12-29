@@ -1,6 +1,6 @@
 // A small in-memory server for tests. It never reaches the shipped bundle.
 import type {
-  Agent, AgentOverride, AssetFile, Episode, Export, FileRole, ItemKind, ItemVersion, Job, LibraryItem, Model, Pool, Project, Scene, Shot, Take,
+  Agent, AgentOverride, AssetFile, Episode, Export, FileRole, ItemKind, ItemVersion, Job, LibraryItem, Message, Model, Pool, Project, Scene, Shot, Take,
 } from '../api/types';
 
 const T0 = '2026-12-29T10:00:00Z';
@@ -48,13 +48,13 @@ export function createMockDb() {
   const ref = (item_id: string, item_name: string, kind: ItemKind, version_number: number, outdated = false) => ({ item_id, version_id: `${item_id}_v${version_number}`, item_name, kind, version_number, outdated });
   const takes: Take[] = [
     {
-      id: 't2', shot_id: 's1', number: 2, status: 'rejected', prompt: 'Medium close-up. A woman of 62 with short silver hair opens a letter by the window.', seed: 41, change: 'Named the coat colour first in the prompt', media: picture('take2', 'other', 'take-2.png'), created_at: at(20),
+      quality: 'final', voice: null, id: 't2', shot_id: 's1', number: 2, status: 'rejected', prompt: 'Medium close-up. A woman of 62 with short silver hair opens a letter by the window.', seed: 41, change: 'Named the coat colour first in the prompt', media: picture('take2', 'other', 'take-2.png'), created_at: at(20),
       findings: [
         { code: 'camera_static', severity: 'warn', detail: 'The camera hardly moves. The shot asks for a slow push in.', source: 'reviewer' },
         { code: 'outfit_colour', severity: 'fail', detail: 'The coat is blue. The library says it is red.', source: 'rule_checker' },
       ],
     },
-    { id: 't1', shot_id: 's1', number: 1, status: 'rejected', prompt: 'A woman opens a letter.', seed: 40, change: '', media: picture('take1', 'other', 'take-1.png'), created_at: at(5), findings: [{ code: 'hand_count', severity: 'fail', detail: 'Three hands are visible.', source: 'reviewer' }] },
+    { quality: 'final', voice: null, id: 't1', shot_id: 's1', number: 1, status: 'rejected', prompt: 'A woman opens a letter.', seed: 40, change: '', media: picture('take1', 'other', 'take-1.png'), created_at: at(5), findings: [{ code: 'hand_count', severity: 'fail', detail: 'Three hands are visible.', source: 'reviewer' }] },
   ];
   const shots: Shot[] = [
     {
@@ -104,6 +104,7 @@ export function createMockDb() {
       { role: 'reviewer', name: 'Reviewer', description: 'Describes what is in a take, without seeing the prompt.', needs: 'vision', model_id: 'm3', instructions: 'Describe only what you see.', max_attempts: 3 },
     ] as Agent[],
     overrides: [] as AgentOverride[],
+    messages: [] as Message[],
     paused: false,
   };
 }
@@ -129,6 +130,7 @@ export function handle(db: MockDb, method: string, url: string, body: any): Answ
     return next;
   }
 
+  if (method === 'GET' && b === 'chat') return ok(db.messages.filter((m) => m.agent === c && m.target_id === pathname.split('/')[6]));
   switch (route) {
     case 'GET projects': return ok(db.projects);
     case 'POST projects': {
@@ -195,6 +197,15 @@ export function handle(db: MockDb, method: string, url: string, body: any): Answ
       return ok(db.jobs.filter(match('project_id')).filter(match('shot_id')).filter(match('item_id')).filter(match('status')).slice(0, Number(searchParams.get('limit') ?? 100)));
     }
     case 'GET jobs/:id': return one(db.jobs) ? ok(one(db.jobs)) : fail(404, 'not_found', 'There is no job with this id.');
+    case 'POST projects/:id/chat': {
+      const field = (name: string) => String((body as FormData).get(name) ?? '');
+      const base = { project_id: id, agent: field('agent') as Message['agent'], target: field('target') as Message['target'], target_id: field('target_id'), marked: null, marks: [], error: '', job_id: null, created_at: at(30) };
+      const change = { op: 'edit_shot', label: 'Shot 1.1, The letter: framing', before: 'Medium close-up', after: 'Close-up at eye level', shot_id: 's1' };
+      const added: Message[] = [{ ...base, id: `c${db.messages.length}`, author: 'you', text: field('text'), changes: [], state: 'done' }, { ...base, id: `c${db.messages.length + 1}`, author: 'agent', text: 'Moving closer shows her face.', changes: [change], state: 'proposed' }];
+      db.messages.push(...added);
+      return ok(added, 201);
+    }
+    case 'POST messages/:id/apply': return ok(Object.assign(one(db.messages)!, { state: 'applied' }));
     case 'GET queue': {
       const counts = { waiting: 0, ready: 0, running: 0, paused: 0, succeeded: 0, failed: 0, cancelled: 0 };
       for (const j of db.jobs) counts[j.status]++;

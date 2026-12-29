@@ -39,6 +39,7 @@ func New(s *store.Store, q *queue.Queue) *Pipeline {
 	q.Handlers = map[string]queue.Handler{
 		"write": p.write, "reference": p.reference, "prompt": p.prompt, "render": p.render,
 		"review": p.review, "rules": p.rules, "check": p.check, "decide": p.decide, "repair": p.repair,
+		"chat": p.chat, "voice": p.speech,
 	}
 	q.Handlers["export"] = p.export
 	q.Handlers["set_build"], q.Handlers["set_render"] = p.buildSet, p.renderSet
@@ -49,7 +50,11 @@ func New(s *store.Store, q *queue.Queue) *Pipeline {
 type When struct {
 	Priority int        `json:"priority"`
 	RunAfter *time.Time `json:"run_after"`
+	Quality  string     `json:"quality"` // of the takes, final if empty
 }
+
+// Quick takes go first: somebody is waiting for them. Finals can run while nobody looks.
+const quickFirst = 10
 
 func seed() int64 { return rand.Int64N(1 << 40) }
 
@@ -65,7 +70,51 @@ func (p *Pipeline) RunShot(t *store.T, shotID string, w When) ([]domain.Job, err
 	if strings.TrimSpace(s.Spec.Action) == "" {
 		return nil, domain.Bad("Describe the action of %q before you run it.", s.Title)
 	}
-	return p.startTake(t, s, domain.Take{ShotID: shotID, Round: 1, Seed: seed(), Spec: s.Spec}, w)
+	switch w.Quality {
+	case "":
+		w.Quality = domain.QualityFinal
+	case domain.QualityFinal:
+	case domain.QualityStoryboard, domain.QualityDraft:
+		w.Priority += quickFirst
+	default:
+		return nil, domain.Bad("The quality is storyboard, draft or final.")
+	}
+	return p.startTake(t, s, domain.Take{ShotID: shotID, Round: 1, Seed: seed(), Spec: s.Spec, Quality: w.Quality}, w)
+}
+
+// RunEpisode makes takes of every shot that still needs one in this quality.
+func (p *Pipeline) RunEpisode(t *store.T, id string, w When) ([]domain.Job, error) {
+	if _, err := t.Episode(id); err != nil {
+		return nil, err
+	}
+	scs, err := t.Scenes(id)
+	if err != nil {
+		return nil, err
+	}
+	out := []domain.Job{}
+	for _, sc := range scs {
+		ss, err := t.Shots(sc.ID)
+		if err != nil {
+			return nil, err
+		}
+		for _, s := range ss {
+			if s.Status == domain.ShotWorking || s.Status == domain.ShotApproved {
+				continue
+			}
+			if k := s.LatestTake; k != nil && k.Quality == w.Quality && k.Status == domain.TakePassed && store.SameSpec(k.Spec, s.Spec) {
+				continue // it is there already, and the shot hasn't changed since
+			}
+			js, err := p.RunShot(t, s.ID, w)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, js...)
+		}
+	}
+	if len(out) == 0 {
+		return nil, domain.Busy("Every shot already has this, or is working or approved.")
+	}
+	return out, nil
 }
 
 func (p *Pipeline) startTake(t *store.T, s domain.Shot, k domain.Take, w When) ([]domain.Job, error) {
@@ -90,23 +139,44 @@ func (p *Pipeline) startTake(t *store.T, s domain.Shot, k domain.Take, w When) (
 		return j.ID
 	}
 	a := add("prompt", "", "Build prompt")
+	who, what := domain.RoleRenderer, "Render"
+	switch k.Quality {
+	case domain.QualityStoryboard:
+		who, what = domain.RoleCasting, "Storyboard"
+	case domain.QualityDraft:
+		who, what = domain.RoleDrafter, "Draft"
+	}
+	if len(k.Spec.Dialogue) > 0 && k.Quality != domain.QualityStoryboard {
+		v, e := t.AgentFor(proj.ID, domain.RoleVoice)
+		if e != nil {
+			return nil, e
+		}
+		sampled, e := haveSamples(t, s, k.Spec)
+		if e != nil {
+			return nil, e
+		}
+		if v.ModelID != nil && sampled {
+			a = add("voice", domain.RoleVoice, "Speak", a)
+		}
+	}
 	staged, e := p.staged(t, proj, s, k.Spec)
 	if e != nil {
 		return nil, e
 	}
-	if staged {
+	if staged { // after the voice, which decides how long the clip is
 		a = add("set_render", domain.RoleSetRenderer, "Render the set", a)
 	}
-	b := add("render", domain.RoleRenderer, "Render", a)
-	c := add("review", domain.RoleReviewer, "Review", b)
-	d := add("rules", domain.RoleRuleChecker, "Check rules", b)
-	before := []string{c, d}
+	b := add("render", who, what, a)
+	before := []string{b}
+	if k.Quality == domain.QualityFinal {
+		before = append(before, add("review", domain.RoleReviewer, "Review", b), add("rules", domain.RoleRuleChecker, "Check rules", b))
+	}
 	// A studio without a checker keeps working: its takes are only reviewed.
 	checker, e := t.AgentFor(proj.ID, domain.RoleChecker)
 	if e != nil {
 		return nil, e
 	}
-	if checker.ModelID != nil {
+	if checker.ModelID != nil && k.Quality != domain.QualityStoryboard {
 		before = append(before, add("check", domain.RoleChecker, "Measure", b))
 	}
 	add("decide", "", "Decide", before...)
@@ -163,6 +233,9 @@ func (p *Pipeline) Approve(t *store.T, takeID string) (domain.Shot, error) {
 	if k.Media == nil {
 		return s, domain.Busy("This take has no video to approve.")
 	}
+	if k.Quality != domain.QualityFinal {
+		return s, domain.Busy("This is a quick take. Render the shot in final quality, then approve that.")
+	}
 	if s.ApprovedTakeID != nil && *s.ApprovedTakeID != k.ID {
 		old, err := t.Take(*s.ApprovedTakeID)
 		if err != nil {
@@ -201,8 +274,11 @@ func (p *Pipeline) enqueueRepair(t *store.T, s domain.Shot, k domain.Take, round
 
 // failed hands a shot back to the user when one of its jobs can't go on.
 func (p *Pipeline) failed(t *store.T, j domain.Job) error {
-	if j.Type == "export" {
+	switch j.Type {
+	case "export":
 		return exportChanged(t, j)
+	case "chat":
+		return chatFailed(t, j)
 	}
 	if j.TakeID == nil || j.ShotID == nil {
 		return nil
@@ -233,6 +309,18 @@ func (p *Pipeline) failed(t *store.T, j domain.Job) error {
 func (p *Pipeline) Resumed(t *store.T, j domain.Job) error {
 	if j.Type == "export" {
 		return exportChanged(t, j)
+	}
+	if j.Type == "chat" {
+		var in chatInput
+		if err := json.Unmarshal(j.Input, &in); err != nil {
+			return err
+		}
+		m, err := t.Message(in.AnswerID)
+		if err != nil {
+			return err
+		}
+		m.State, m.Error = domain.MessageThinking, ""
+		return t.SaveMessage(m)
 	}
 	if j.TakeID == nil || j.ShotID == nil {
 		return nil
@@ -289,6 +377,11 @@ func (p *Pipeline) load(ctx context.Context, j domain.Job) (l loaded, err error)
 		}
 		if l.take, err = t.Take(*j.TakeID); err != nil {
 			return err
+		}
+		if g := l.take.Spec.Staging; g != nil && l.take.Quality == domain.QualityStoryboard { // one picture has no motion
+			still := *g
+			still.Motion = false
+			l.take.Spec.Staging = &still
 		}
 		s, err := t.Shot(l.take.ShotID)
 		if err != nil {
@@ -389,7 +482,17 @@ func (p *Pipeline) render(ctx context.Context, r queue.Run) (res queue.Result, e
 	if extra := strings.TrimSpace(l.agent.Instructions); extra != "" {
 		q.Prompt = strings.Replace(q.Prompt, "\n\noverall_soundscape:", " "+sentence(extra)+"\n\noverall_soundscape:", 1)
 	}
-	if q.Width, q.Height, err = store.FrameSize(l.project.Aspect); err != nil {
+	size := store.FrameSize
+	switch l.take.Quality {
+	case domain.QualityDraft:
+		size = store.DraftSize
+	case domain.QualityStoryboard:
+		if q.Prompt, err = stillPrompt(l); err != nil {
+			return
+		}
+		q.Kind, q.Frames, pr.Voices = "image", 0, nil
+	}
+	if q.Width, q.Height, err = size(l.project.Aspect); err != nil {
 		return
 	}
 	if q.Images, err = p.blobs(pr.Pictures[:len(pr.Pictures)-pr.setPictures()]); err != nil {
@@ -400,6 +503,11 @@ func (p *Pipeline) render(ctx context.Context, r queue.Run) (res queue.Result, e
 	}
 	if q.Audio, err = p.blobs(pr.Voices); err != nil {
 		return
+	}
+	if l.take.Voice != nil && q.Kind == "video" {
+		if err = p.follow(&q, *l.take.Voice); err != nil {
+			return
+		}
 	}
 	f, err := p.media(ctx, r, l, q, filepath.Join("takes", l.take.ShotID), fmt.Sprintf("take-%d", l.take.Number))
 	if err != nil {
@@ -661,6 +769,12 @@ func (p *Pipeline) decide(ctx context.Context, r queue.Run) (res queue.Result, e
 		}
 	}
 	find := Judge(people, v, rl, m)
+	if l.take.Quality != domain.QualityFinal { // a quick take is for looking at, so nothing fails it
+		find = []domain.Finding{}
+		for _, f := range m.Findings {
+			find = append(find, domain.Finding{Code: f.Code, Severity: domain.SeverityWarn, Detail: f.Detail, Source: "checker"})
+		}
+	}
 	fails := slices.ContainsFunc(find, func(f domain.Finding) bool { return f.Severity == domain.SeverityFail })
 	next := "ask_you"
 	if fails && l.take.Round < MaxRounds {
@@ -744,7 +858,7 @@ func (p *Pipeline) repair(ctx context.Context, r queue.Run) (res queue.Result, e
 		if err != nil {
 			return err
 		}
-		_, err = p.startTake(t, s, domain.Take{ShotID: s.ID, Round: in.Round, Seed: sd, Change: fix.String(), Spec: spec}, When{Priority: r.Job.Priority})
+		_, err = p.startTake(t, s, domain.Take{ShotID: s.ID, Round: in.Round, Seed: sd, Change: fix.String(), Spec: spec, Quality: k.Quality}, When{Priority: r.Job.Priority})
 		return err
 	}}, nil
 }

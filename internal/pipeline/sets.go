@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -240,11 +241,23 @@ func (p *Pipeline) renderSet(ctx context.Context, r queue.Run) (res queue.Result
 	if err != nil {
 		return
 	}
-	if q.Width, q.Height, err = store.FrameSize(l.project.Aspect); err != nil {
+	size := store.FrameSize // a clip has to be exactly as big as the take
+	if l.take.Quality == domain.QualityDraft {
+		size = store.DraftSize
+	}
+	if q.Width, q.Height, err = size(l.project.Aspect); err != nil {
 		return
 	}
 	if l.take.Spec.Staging.Motion {
-		q.Action, q.Frames = adapter.SetClip, Frames(l.take.Spec.DurationS) // a shorter clip would leave the end without a guide
+		// As long as the take: a shorter clip would leave the end without a guide.
+		q.Action, q.Frames = adapter.SetClip, Frames(l.take.Spec.DurationS)
+		if l.take.Voice != nil { // the spoken lines can make a take longer
+			sec, err := wavSeconds(p.S.Abs(*l.take.Voice))
+			if err != nil {
+				return res, err
+			}
+			q.Frames = int(math.Round(sec * exportFPS))
+		}
 	}
 	f, err := p.setPicture(ctx, l.model, l.project, q)
 	return queue.Result{Output: f}, err

@@ -155,6 +155,13 @@ const (
 	TakeError      = "error"
 )
 
+// How much work goes into a take. A storyboard is one picture, a draft is a small clip.
+const (
+	QualityStoryboard = "storyboard"
+	QualityDraft      = "draft"
+	QualityFinal      = "final"
+)
+
 type Take struct {
 	ID        string     `json:"id"`
 	ShotID    string     `json:"shot_id"`
@@ -168,6 +175,8 @@ type Take struct {
 	CreatedAt time.Time  `json:"created_at"`
 	Spec      ShotSpec   `json:"-"` // the spec this take used, which a repair may have changed
 	Round     int        `json:"-"` // 1..MaxRounds within one run
+	Quality   string     `json:"quality"`
+	Voice     *AssetFile `json:"voice"` // the spoken lines, exactly as long as the take
 }
 
 const (
@@ -273,6 +282,9 @@ const (
 	RoleRuleChecker = "rule_checker"
 	RoleChecker     = "checker"
 	RoleRepair      = "repair"
+	RoleDrafter     = "drafter"
+	RoleChat        = "chat"
+	RoleVoice       = "voice"
 	RoleSetBuilder  = "set_builder"
 	RoleSetRenderer = "set_renderer"
 )

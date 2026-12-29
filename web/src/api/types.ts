@@ -24,7 +24,9 @@ export interface Shot { id: ID; scene_id: ID; episode_id: ID; number: number; ti
 
 export interface Finding { code: string; severity: 'fail' | 'warn'; detail: string; source: string }
 export type TakeStatus = 'generating' | 'reviewing' | 'passed' | 'rejected' | 'approved' | 'error';
-export interface Take { id: ID; shot_id: ID; number: number; status: TakeStatus; prompt: string; seed: number; change: string; media: AssetFile | null; findings: Finding[]; created_at: Time }
+export interface Take { id: ID; shot_id: ID; number: number; status: TakeStatus; prompt: string; seed: number; change: string; media: AssetFile | null; findings: Finding[]; created_at: Time; quality: Quality; voice: AssetFile | null }
+/** storyboard is one picture, draft a small quick clip. Only a final take can be approved. */
+export type Quality = 'storyboard' | 'draft' | 'final';
 
 export interface ExportShot { shot_id: ID; take_id: ID; title: string; start_s: number; duration_s: number }
 /** One finished video of an episode. Its takes are fixed when it is queued; `job_id` is the job that makes it. `missing` has the titles of shots that were left out. `outdated` means that a new export would use other takes. */
@@ -50,11 +52,21 @@ export interface Pool { id: ID; name: string; slots: number; running: number; lo
 export interface Model { id: ID; name: string; adapter: 'openai' | 'comfyui' | 'checks' | 'fake'; base_url: string; model: string; capabilities: Capability[]; pool_id: ID; options: Record<string, unknown>; enabled: boolean; /** further places the same model runs */ replicas: Replica[] }
 export interface Replica { pool_id: ID; base_url: string }
 
-export type AgentRole = 'writer' | 'casting' | 'renderer' | 'reviewer' | 'rule_checker' | 'checker' | 'repair';
+export type AgentRole = 'writer' | 'casting' | 'renderer' | 'reviewer' | 'rule_checker' | 'checker' | 'repair' | 'drafter' | 'chat' | 'voice';
 export interface Agent { role: AgentRole; name: string; description: string; needs: Capability; model_id: ID | null; instructions: string; max_attempts: number }
 /** null = inherit the studio-wide setting. */
 export interface AgentOverride { role: AgentRole; model_id: ID | null; instructions: string | null }
 
 export interface QueueState { paused: boolean; counts: Record<JobStatus, number>; pools: Pool[] }
-export interface ChangeEvent { type: 'project' | 'item' | 'episode' | 'scene' | 'shot' | 'take' | 'export' | 'job' | 'queue' | 'model' | 'agent'; id: ID; project_id: ID | null }
+export interface ChangeEvent { type: 'project' | 'item' | 'episode' | 'scene' | 'shot' | 'take' | 'export' | 'job' | 'queue' | 'model' | 'agent' | 'message'; id: ID; project_id: ID | null }
 export interface ApiError { error: { code: string; message: string } }
+
+export type ChatTarget = 'episode' | 'shot' | 'item';
+/** Box in thousandths of the picture: left, top, right, bottom. */
+export interface Mark { shape: 'circle' | 'box' | 'line'; box: [number, number, number, number] }
+/** Something an agent proposes. It happens when the user applies the message. */
+export interface Change { op: string; label: string; before: string; after: string; shot_id?: ID }
+export interface Message {
+  id: ID; project_id: ID; agent: AgentRole; target: ChatTarget; target_id: ID; author: 'you' | 'agent'; text: string; marked: AssetFile | null; marks: Mark[]; changes: Change[];
+  state: 'thinking' | 'done' | 'proposed' | 'applied' | 'error'; error: string; job_id: ID | null; created_at: Time;
+}

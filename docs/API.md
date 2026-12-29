@@ -93,3 +93,18 @@ It returns `{"measured": {...}, "findings": [{"code", "severity", "detail"}]}`. 
 | `F-CUT` | the picture cuts | |
 
 The adapter itself adds `F-MEDIA`, a warning, when the take is one of the practice model's stills.
+
+## Talking to agents
+
+| Request | Body | Answer |
+|---|---|---|
+| GET `/projects/{id}/chat/{agent}/{targetId}` | | Message[], oldest first. The target is an episode, a shot or a library item |
+| POST `/projects/{id}/chat` | form: `agent`, `target` (`episode`, `shot`, `item`), `target_id`, `text`, `marks`?, `picture`?, `marked`? | the comment and an answer that is still `thinking`. `marked` is the picture with the user's marks drawn on it |
+| POST `/messages/{id}/apply` | `quality`? | Message. Does everything the message proposes, or nothing. With a quality, every shot that changed gets a new take |
+| POST `/episodes/{id}/run` | `quality`, `priority`?, `run_after`? | Job[]. Skips shots that already have an unchanged take of this quality |
+
+The Chat agent's model answers for all agents. Runs take a `quality`: `storyboard` is a still by the casting model, `draft` a small clip by the draft renderer, `final` the full render with all checks. Storyboards and drafts get priority 10. Only a final take can be approved.
+
+## Voices
+
+If the Voice agent has a model and every speaker has a voice sample, a `voice` job speaks the lines before the render. The lips follow that recording, and the take keeps its sound. The shot gets longer when the lines need it. A rule on the voice item that starts with `The sample says:` gives the words of the sample, which makes the copy closer.
