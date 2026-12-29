@@ -348,7 +348,7 @@ func (p *Pipeline) applyPlan(t *store.T, e domain.Episode, o outline, out map[st
 		}
 	}
 	for i, s := range o.Scenes {
-		text := fmt.Sprintf("Place: %s. Characters: %s. About %.0f seconds.\n%s\nWhat changes: %s\nWhat really happened: %s\\nWhat they want: %s", s.Place, strings.Join(s.Characters, ", "), s.Seconds, s.Happens, s.Turn, o.Secret, o.Wants)
+		text := fmt.Sprintf("Place: %s. Characters: %s. About %.0f seconds.\n%s\nWhat changes: %s\nWhat really happened: %s\nWhat they want: %s", s.Place, strings.Join(s.Characters, ", "), s.Seconds, s.Happens, s.Turn, o.Secret, o.Wants)
 		if i == 0 {
 			text += "\nThe episode opens with: " + o.Hook
 		}
