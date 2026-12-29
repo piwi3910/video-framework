@@ -51,10 +51,31 @@ func sentence(s string) string {
 	return s
 }
 
+// cutMark starts a cut the way the model learned it.
+func cutMark(n int, at float64) string {
+	ms := int(math.Round(at * 1000))
+	return fmt.Sprintf("[Shot %d] At %02d:%02d.%03d, the shot cuts to:", n, ms/60000, ms/1000%60, ms%1000)
+}
+
+var cutMarks = regexp.MustCompile(`\[Shot (\d+)\] At [\d:.]+, the shot cuts to:`)
+
+// retime moves the cuts in a prompt to where the recorded lines need them. starts holds one time per cut.
+func retime(prompt string, starts []float64) string {
+	return cutMarks.ReplaceAllStringFunc(prompt, func(m string) string {
+		var n int
+		fmt.Sscanf(m, "[Shot %d]", &n)
+		if n < 1 || n > len(starts) {
+			return m
+		}
+		return cutMark(n, starts[n-1])
+	})
+}
+
 func noStop(s string) string { return strings.TrimRight(strings.TrimSpace(s), ".") }
 
 // BuildPrompt writes the six-part prompt H3 was trained on. Free-form prompts made it invent words.
 func BuildPrompt(p domain.Project, spec domain.ShotSpec, refs []RefItem) (out Prompt, err error) {
+	spec.Cuts = slices.Clone(spec.Cuts) // names are replaced below
 	out.Pictures, out.Voices, out.LeftOut = []domain.AssetFile{}, []domain.AssetFile{}, []string{}
 	visual := []RefItem{}
 	for _, r := range refs {
@@ -123,7 +144,11 @@ func BuildPrompt(p domain.Project, spec domain.ShotSpec, refs []RefItem) (out Pr
 	for _, r := range byLen {
 		if n, ok := subject[r.Item.ID]; ok {
 			re := regexp.MustCompile(`(?i)(^|[^\pL\pN])(?:the )?` + regexp.QuoteMeta(r.Item.Name) + `($|[^\pL\pN])`)
-			for _, f := range []*string{&spec.Action, &spec.Framing, &spec.Camera} {
+			texts := []*string{&spec.Action, &spec.Framing, &spec.Camera}
+			for c := range spec.Cuts {
+				texts = append(texts, &spec.Cuts[c].Action, &spec.Cuts[c].Framing, &spec.Cuts[c].Camera)
+			}
+			for _, f := range texts {
 				*f = re.ReplaceAllString(*f, fmt.Sprintf("${1}<Subject %d>${2}", n))
 			}
 		}
@@ -223,17 +248,7 @@ func BuildPrompt(p domain.Project, spec domain.ShotSpec, refs []RefItem) (out Pr
 	}
 
 	var d strings.Builder
-	d.WriteString("[Shot 1] " + sentence(spec.Framing) + " " + sentence(spec.Action))
-	if spec.Camera != "" {
-		d.WriteString(" " + sentence(spec.Camera))
-	}
-	if layout != "" {
-		d.WriteString(" " + layout)
-	}
-	if style != "" {
-		d.WriteString(" " + sentence(style))
-	}
-	for _, l := range spec.Dialogue {
+	say := func(l domain.DialogueLine) {
 		who := fmt.Sprintf("<Subject %d>", subject[l.SpeakerItemID])
 		if m := manner[l.SpeakerItemID]; m != "" {
 			who += " with " + m
@@ -244,6 +259,40 @@ func BuildPrompt(p domain.Project, spec domain.ShotSpec, refs []RefItem) (out Pr
 		}
 		i := slices.Index(speakers, l.SpeakerItemID) + 1
 		fmt.Fprintf(&d, " %s (S%d) %s: <d>[%s] %s</d>", who, i, how, p.Language, strings.TrimSpace(l.Line))
+	}
+	first := spec
+	if len(spec.Cuts) > 0 {
+		c := spec.Cuts[0]
+		first.Framing, first.Action, first.Camera = c.Framing, c.Action, c.Camera
+	}
+	d.WriteString("[Shot 1] " + sentence(first.Framing) + " " + sentence(first.Action))
+	if first.Camera != "" {
+		d.WriteString(" " + sentence(first.Camera))
+	}
+	if layout != "" {
+		d.WriteString(" " + layout)
+	}
+	if style != "" {
+		d.WriteString(" " + sentence(style))
+	}
+	for _, l := range spec.Dialogue {
+		if l.Cut <= 1 {
+			say(l)
+		}
+	}
+	at := 0.0
+	for i := 1; i < len(spec.Cuts); i++ {
+		c := spec.Cuts[i]
+		at += spec.Cuts[i-1].Seconds
+		fmt.Fprintf(&d, " %s %s %s", cutMark(i+1, at), sentence(c.Framing), sentence(c.Action))
+		if c.Camera != "" {
+			d.WriteString(" " + sentence(c.Camera))
+		}
+		for _, l := range spec.Dialogue {
+			if l.Cut == i+1 {
+				say(l)
+			}
+		}
 	}
 	if len(spec.Dialogue) > 0 {
 		d.WriteString(" Then the lips close and all movement holds still for one second.")
@@ -286,6 +335,9 @@ func BuildPrompt(p domain.Project, spec domain.ShotSpec, refs []RefItem) (out Pr
 	check("The action", spec.Action)
 	check("The framing", spec.Framing)
 	check("The camera", spec.Camera)
+	for i, c := range spec.Cuts {
+		check(fmt.Sprintf("Cut %d", i+1), c.Framing+". "+c.Action+". "+c.Camera)
+	}
 	check("The sound", spec.Sound)
 	for _, r := range visual {
 		check(r.Item.Name, r.Version.Description)

@@ -92,6 +92,16 @@ type DialogueLine struct {
 	SpeakerItemID string `json:"speaker_item_id"`
 	Line          string `json:"line"`
 	Manner        string `json:"manner"`
+	Cut           int    `json:"cut,omitempty"` // in which cut it is said, from 1
+}
+
+// Cut is one camera position inside a shot. The model makes all cuts of a shot in one go, so faces, light and
+// room stay the same across them.
+type Cut struct {
+	Seconds float64 `json:"seconds"` // longer when its lines need it
+	Framing string  `json:"framing"`
+	Camera  string  `json:"camera"`
+	Action  string  `json:"action"`
 }
 
 type ShotSpec struct {
@@ -102,6 +112,7 @@ type ShotSpec struct {
 	Sound     string         `json:"sound"`
 	DurationS float64        `json:"duration_s"`
 	Staging   *Staging       `json:"staging,omitempty"`
+	Cuts      []Cut          `json:"cuts,omitempty"` // empty for one camera position. Action then sums the shot up
 }
 
 type ShotRef struct {

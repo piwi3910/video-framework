@@ -37,6 +37,15 @@ var subjectTag = regexp.MustCompile(`<(Subject|Picture|Audio|Video) \d+>`)
 func soundPrompt(spec domain.ShotSpec) string {
 	sound := sentence(spec.Sound)
 	action := sentence(subjectTag.ReplaceAllString(spec.Action, "the person"))
+	if len(spec.Cuts) > 0 { // the published form has one entry per cut of the picture
+		action = ""
+		for i, c := range spec.Cuts {
+			if i > 0 {
+				action += fmt.Sprintf("\n\nShot %d: At the cut, ", i+1)
+			}
+			action += sentence(c.Action)
+		}
+	}
 	return "Generate realistic production sound synchronized to the locked source video. No dialogue and no music.\n\nShot 1: " + action +
 		" Each sound starts and stops at the exact moment its cause is visible.\n\noverall_soundscape: " + strings.TrimSpace(sound+" Quiet natural room tone stays underneath.") +
 		"\nnon_diegetic_music: N/A"

@@ -297,6 +297,13 @@ func (d *desk) schema() json.RawMessage {
 		for i := range most {
 			what = append(what, fmt.Sprintf("line %d", i+1))
 		}
+		most = 0
+		for _, x := range d.shots {
+			most = max(most, len(x.Spec.Cuts))
+		}
+		for i := range most {
+			what = append(what, fmt.Sprintf("cut %d", i+1))
+		}
 		ops = append(ops,
 			op("edit_shot", shot, field{"field", enum(what...)}, field{"value", s}),
 			op("lines", shot, field{"lines", arr(line)}),
@@ -328,7 +335,7 @@ func (d *desk) schema() json.RawMessage {
 }
 
 const chatGuide = `Changes you can propose. The user sees each one and decides.
-- edit_shot: replace one field of an existing shot with its complete new text. "line 1" is the first spoken line of the shot: give only the words that are said. Keep what the comment is not about. Never add a shot to change one.
+- edit_shot: replace one field of an existing shot with its complete new text. "line 1" is the first spoken line of the shot: give only the words that are said. "cut 1" is what happens in the first cut of the shot. Keep what the comment is not about. Never add a shot to change one.
 - duration, lines, items, move_shot, add_shot, remove_shot: for shots. "lines" replaces all spoken lines of the shot, to add or remove one. A shot number is scene.shot.
 - new_take: make the shot again: storyboard is a still in seconds, draft a small quick clip, final the full render.
 - describe, rules, picture: for a library item. "picture" makes a new reference picture and "value" says what must be different.
@@ -368,6 +375,9 @@ type said struct {
 
 func specText(s domain.ShotSpec, names map[string]string) string {
 	out := s.Action + "\nFraming: " + s.Framing + "\nCamera: " + s.Camera + "\nSound: " + s.Sound
+	for i, c := range s.Cuts {
+		out += fmt.Sprintf("\nCut %d, %g s: %s. %s. %s", i+1, c.Seconds, noStop(c.Framing), noStop(c.Action), noStop(c.Camera))
+	}
 	if l := lines(s.Dialogue, names); l != "" {
 		out += "\n" + l
 	}
@@ -412,6 +422,12 @@ func (d *desk) changes(x said, instructions string) ([]domain.Change, []string) 
 				}
 				old[c.Field], n.Lines[at-1].Line = n.Lines[at-1].Line, strings.Trim(n.Value, `"`)
 				n.Value = n.Lines[at-1].Line
+			}
+			if _, err := fmt.Sscanf(c.Field, "cut %d", &at); err == nil {
+				if at < 1 || at > len(s.Spec.Cuts) {
+					continue
+				}
+				old[c.Field] = s.Spec.Cuts[at-1].Action
 			}
 			n.Label, n.Before, n.After = name+": "+c.Field, old[c.Field], n.Value
 		case "duration":
@@ -711,6 +727,12 @@ func (p *Pipeline) applyChange(t *store.T, m domain.Message, c domain.Change, to
 				spec.Camera = c.Value
 			case "sound":
 				spec.Sound = c.Value
+			default:
+				var at int
+				if fmt.Sscanf(c.Field, "cut %d", &at); at >= 1 && at <= len(spec.Cuts) {
+					spec.Cuts = slices.Clone(spec.Cuts)
+					spec.Cuts[at-1].Action = c.Value
+				}
 			}
 		case "duration":
 			if _, err := fmt.Sscan(c.Value, &spec.DurationS); err != nil {

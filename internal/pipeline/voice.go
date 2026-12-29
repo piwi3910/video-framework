@@ -24,6 +24,8 @@ const (
 	voiceGap  = 0.4
 	voiceTail = 1.0
 	voiceRate = 48000
+	cutLead   = 0.3 // after a cut, before somebody speaks
+	cutTail   = 0.35
 )
 
 // A rule of a voice item that starts like this holds the words of its sample. The copy is closer with it.
@@ -96,6 +98,19 @@ func (p *Pipeline) speech(ctx context.Context, r queue.Run) (res queue.Result, e
 	args, filter, mix := []string{"-v", "error", "-nostdin"}, "", ""
 	at, out := voiceLead, []map[string]any{}
 	n := len(l.take.Spec.Dialogue)
+	cuts, starts := l.take.Spec.Cuts, []float64{0}
+	// next begins cut c: the one before it lasts as long as planned, or as its lines need.
+	next := func(c int) {
+		for len(starts) < c {
+			i := len(starts) - 1
+			from := starts[i] + cuts[i].Seconds
+			if len(out) > 0 {
+				from = max(from, out[len(out)-1]["end_s"].(float64)+cutTail)
+			}
+			starts = append(starts, math.Round(from*exportFPS)/exportFPS)
+			at = max(at, starts[i+1]+cutLead)
+		}
+	}
 	for i, d := range l.take.Spec.Dialogue {
 		q := adapter.MediaRequest{Kind: "speech", Prompt: strings.TrimSpace(d.Line), Language: l.project.Language, Seed: l.take.Seed + int64(i)}
 		sample, says := sampleOf(l.refs, d.SpeakerItemID)
@@ -134,6 +149,9 @@ func (p *Pipeline) speech(ctx context.Context, r queue.Run) (res queue.Result, e
 		if sec < 0.1 {
 			return res, fmt.Errorf("the voice model said nothing for %q", d.Line)
 		}
+		if len(cuts) > 0 {
+			next(max(d.Cut, 1))
+		}
 		args = append(args, "-i", clean)
 		filter += fmt.Sprintf("[%d:a]adelay=%d:all=1[a%d];", i, int(at*1000), i)
 		mix += fmt.Sprintf("[a%d]", i)
@@ -141,10 +159,15 @@ func (p *Pipeline) speech(ctx context.Context, r queue.Run) (res queue.Result, e
 		at += sec + voiceGap
 		r.Progress(float64(i+1)/float64(n+1), "")
 	}
-	end := at - voiceGap
-	frames := Frames(max(l.take.Spec.DurationS, end+voiceTail))
+	end, whole := at-voiceGap, l.take.Spec.DurationS
+	if len(cuts) > 0 {
+		end = out[len(out)-1]["end_s"].(float64)
+		next(len(cuts))
+		whole = starts[len(cuts)-1] + cuts[len(cuts)-1].Seconds
+	}
+	frames := Frames(max(whole, end+voiceTail))
 	if most := Frames(15); frames > most {
-		return res, queue.Permanent{Err: fmt.Errorf("the lines take %.1f s, and a shot lasts at most 15 s with room around them. Split the shot", end)}
+		return res, queue.Permanent{Err: fmt.Errorf("the lines need %.1f s, and a shot lasts at most 15 s with room around them. Split the shot", max(whole, end+voiceTail))}
 	}
 	track := filepath.Join(dir, "track.wav")
 	args = append(args, "-filter_complex", filter+mix+fmt.Sprintf("amix=inputs=%d:normalize=0:duration=longest,apad,atrim=end_sample=%d[o]", n, samples(frames)),
@@ -161,7 +184,7 @@ func (p *Pipeline) speech(ctx context.Context, r queue.Run) (res queue.Result, e
 	if err != nil {
 		return
 	}
-	return queue.Result{Output: map[string]any{"lines": out, "seconds": round3(float64(frames) / exportFPS), "file": file.Name},
+	return queue.Result{Output: map[string]any{"lines": out, "cuts": starts, "seconds": round3(float64(frames) / exportFPS), "file": file.Name},
 		Apply: func(t *store.T) error {
 			k, err := t.Take(l.take.ID)
 			if err != nil {

@@ -141,3 +141,7 @@ If the Voice agent has a model and every speaker has a voice sample, a `voice` j
 If the Sound agent has a model, a final take gets a `sound` job after the render. The model watches the finished picture, so a sound starts when its cause is seen. Other sound is muted while a recorded line is spoken, because the model mumbles along with moving lips. The take's video is replaced by one with this sound.
 
 If the Upscaler agent has a model, approving a take queues an `upscale` job. The take keeps its own file and gets `upscaled` beside it, which exports use. An export waits for upscaling that is under way.
+
+## Cuts
+
+A shot can hold 2 to 6 `cuts` in its `spec`: `[{"seconds", "framing", "camera", "action"}]`. The model makes them in one clip, so faces, light and room stay the same. `duration_s` is then their sum, `action` sums the shot up, and a dialogue line says its `cut` (from 1). When lines need more time, the voice step moves the cuts and the prompt follows.

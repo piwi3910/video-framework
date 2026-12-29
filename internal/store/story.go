@@ -135,6 +135,33 @@ func (t *T) Shot(id string) (s domain.Shot, err error) {
 }
 
 func checkSpec(s *domain.ShotSpec) error {
+	if n := len(s.Cuts); n == 1 || n > 6 {
+		return domain.Bad("A shot has 2 to 6 cuts, or none.")
+	} else if n > 0 {
+		s.DurationS = 0
+		for i, c := range s.Cuts {
+			if strings.TrimSpace(c.Action) == "" {
+				return domain.Bad("Describe what happens in cut %d.", i+1)
+			}
+			if c.Seconds < 1.5 || c.Seconds > 10 {
+				return domain.Bad("Cut %d lasts %g seconds. A cut lasts 1.5 to 10 seconds.", i+1, c.Seconds)
+			}
+			s.DurationS += c.Seconds
+		}
+		s.DurationS = max(s.DurationS, 4)
+	}
+	last := 0
+	for i := range s.Dialogue {
+		c := &s.Dialogue[i].Cut
+		if len(s.Cuts) == 0 {
+			*c = 0
+			continue
+		}
+		if *c = max(*c, 1, last); *c > len(s.Cuts) { // lines are said in order
+			return domain.Bad("Line %d belongs to cut %d, which doesn't exist.", i+1, *c)
+		}
+		last = *c
+	}
 	if s.DurationS == 0 {
 		s.DurationS = 5
 	}

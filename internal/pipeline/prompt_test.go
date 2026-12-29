@@ -202,3 +202,27 @@ func TestChatChangesOneSpokenLine(t *testing.T) {
 		t.Errorf("already: %v, shot: %v", already, s.Spec.Dialogue)
 	}
 }
+
+func TestCutsBecomeTimedShots(t *testing.T) {
+	refs := []RefItem{item("c", domain.KindCharacter, "Vanessa", "a woman", nil, "front"), item("m", domain.KindCharacter, "Tom", "a man", nil, "front")}
+	spec := domain.ShotSpec{Action: "They argue", Cuts: []domain.Cut{{Seconds: 3, Framing: "Close-up", Action: "Vanessa looks at Tom"}, {Seconds: 2.5, Framing: "Close-up", Action: "Tom looks down"}, {Seconds: 2, Framing: "Wide shot", Action: "Vanessa leaves"}},
+		Dialogue: []domain.DialogueLine{{SpeakerItemID: "c", Line: "Why?", Cut: 1}, {SpeakerItemID: "m", Line: "I had to.", Cut: 2}}}
+	p, err := BuildPrompt(domain.Project{Language: "English"}, spec, refs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := 0
+	for _, want := range []string{"[Shot 1] Close-up. <Subject 1> looks at <Subject 2>.", "Why?", "[Shot 2] At 00:03.000, the shot cuts to: Close-up. <Subject 2> looks down.", "I had to.", "[Shot 3] At 00:05.500, the shot cuts to: Wide shot. <Subject 1> leaves."} {
+		i := strings.Index(p.Text[at:], want)
+		if i < 0 {
+			t.Fatalf("%q is missing or in the wrong place:\n%s", want, p.Text)
+		}
+		at += i
+	}
+	if s := retime(p.Text, []float64{0, 3.75, 6.5}); !strings.Contains(s, "[Shot 2] At 00:03.750,") || !strings.Contains(s, "[Shot 3] At 00:06.500,") {
+		t.Errorf("retimed: %s", s)
+	}
+	if spec.Cuts[0].Action != "Vanessa looks at Tom" {
+		t.Error("the shot itself was changed")
+	}
+}

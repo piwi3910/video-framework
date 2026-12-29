@@ -464,6 +464,11 @@ func typ(s string) map[string]any     { return map[string]any{"type": s} }
 
 // --- Shot steps
 
+func (p *Pipeline) stepOutput(ctx context.Context, takeID, step string) (b json.RawMessage, err error) {
+	err = p.S.Do(ctx, func(t *store.T) (err error) { b, err = t.StepOutput(takeID, step); return })
+	return
+}
+
 func (p *Pipeline) prompt(ctx context.Context, r queue.Run) (res queue.Result, err error) {
 	l, err := p.load(ctx, r.Job)
 	if err != nil {
@@ -533,6 +538,16 @@ func (p *Pipeline) render(ctx context.Context, r queue.Run) (res queue.Result, e
 	if track := l.take.Voice; track != nil && q.Kind == "video" {
 		if err = p.follow(&q, *track); err != nil {
 			return
+		}
+		var said struct {
+			Cuts []float64 `json:"cuts"`
+		}
+		b, err := p.stepOutput(ctx, l.take.ID, "voice")
+		if err != nil {
+			return res, err
+		}
+		if json.Unmarshal(b, &said) == nil {
+			q.Prompt = retime(q.Prompt, said.Cuts)
 		}
 	}
 	f, err := p.media(ctx, r, l, q, filepath.Join("takes", l.take.ShotID), fmt.Sprintf("take-%d", l.take.Number))
@@ -651,7 +666,11 @@ func (p *Pipeline) review(ctx context.Context, r queue.Run) (res queue.Result, e
 	bad := maps.Clone(spotted)
 	bad["frame"], bad["box"] = typ("integer"), arr(typ("number"))
 	// The reviewer isn't told what was asked for: that would invite it to see it.
-	x, err := chat[Review](ctx, l, adapter.ChatRequest{Images: fr, User: reviewPrompt, Schema: obj(map[string]any{
+	ask := reviewPrompt
+	if n := len(l.take.Spec.Cuts); n > 0 {
+		ask += fmt.Sprintf(" The film cuts between %d camera positions. Compare frames only within the same position: what a cut leaves out or shows from another side has not vanished or changed.", n)
+	}
+	x, err := chat[Review](ctx, l, adapter.ChatRequest{Images: fr, User: ask, Schema: obj(map[string]any{
 		"people_count": typ("integer"), "people": arr(obj(map[string]any{"position": s, "visible_part": s, "clothes": s})),
 		"clothes": s, "readable_text": arr(s), "malformed": arr(obj(bad)), "sudden_changes": arr(obj(spotted))})})
 	if err != nil || len(x.Malformed) == 0 {
@@ -794,6 +813,9 @@ func (p *Pipeline) decide(ctx context.Context, r queue.Run) (res queue.Result, e
 			people++
 		}
 	}
+	if n := len(l.take.Spec.Cuts); n > 0 {
+		m = plannedCuts(m, n-1)
+	}
 	find := Judge(people, v, rl, m)
 	if l.take.Quality != domain.QualityFinal { // a quick take is for looking at, so nothing fails it
 		find = []domain.Finding{}
@@ -830,6 +852,16 @@ func (p *Pipeline) decide(ctx context.Context, r queue.Run) (res queue.Result, e
 	}}, nil
 }
 
+// plannedCuts takes the cuts out of the findings that the shot asked for. A missing one only warns: a cut between
+// two similar pictures is hard to measure.
+func plannedCuts(m adapter.Measurement, want int) adapter.Measurement {
+	m.Findings = slices.DeleteFunc(slices.Clone(m.Findings), func(f domain.Finding) bool { return f.Code == "F-CUT" })
+	if got, ok := m.Measured["hard_cuts"].(float64); ok && int(got) != want {
+		m.Findings = append(m.Findings, domain.Finding{Code: "F-CUT", Severity: domain.SeverityWarn, Detail: fmt.Sprintf("The shot has %d cuts, and %d were seen.", want, int(got))})
+	}
+	return m
+}
+
 type Fix struct {
 	Field string `json:"field"`
 	Value string `json:"value"`
@@ -838,6 +870,10 @@ type Fix struct {
 
 // apply changes one field. An unusable answer still gives a new take, with only a new seed.
 func (f *Fix) apply(s domain.ShotSpec) domain.ShotSpec {
+	if len(s.Cuts) > 0 && f.Field != "seed" { // the wording is in the cuts, which are the user's
+		f.Field, f.Value, f.Why = "seed", "", f.Why+" The shot has cuts, so their wording was left alone."
+		return s
+	}
 	field := map[string]*string{"action": &s.Action, "framing": &s.Framing, "camera": &s.Camera, "sound": &s.Sound}[f.Field]
 	v := strings.TrimSpace(f.Value)
 	if field == nil || v == "" || v == *field || negation.MatchString(v) {
