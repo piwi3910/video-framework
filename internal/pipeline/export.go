@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -24,13 +25,14 @@ import (
 // An export makes one normalised segment per shot and joins the segments without encoding the picture again.
 // Working shot by shot keeps memory flat: one filter graph would open every clip of the episode at once.
 const (
-	exportFPS   = 24
-	exportRate  = 48000
-	loudTarget  = "I=-16:TP=-1.5:LRA=20" // the wide range lets loudnorm use one steady gain where the peaks allow it
-	quietLUFS   = -40.0                  // below this a clip is room tone at most, and raising it only raises noise
-	joinFadeS   = 0.02
-	shareSound  = 0.1 // of a clip's progress goes to measuring its sound
-	shareJoined = 0.97
+	exportFPS    = 24
+	exportRate   = 48000
+	loudTarget   = "I=-16:TP=-1.5:LRA=20" // the wide range lets loudnorm use one steady gain where the peaks allow it
+	quietLUFS    = -40.0                  // below this a clip is room tone at most, and raising it only raises noise
+	joinFadeS    = 0.02
+	roomShotLUFS = -26.0 // a shot without lines: 10 dB under the speech
+	shareSound   = 0.1   // of a clip's progress goes to measuring its sound
+	shareJoined  = 0.97
 )
 
 type exportInput struct {
@@ -234,6 +236,9 @@ func (p *Pipeline) export(ctx context.Context, r queue.Run) (res queue.Result, e
 				return res, fmt.Errorf("measure the sound of %q: %w", s.Title, err)
 			}
 			gain, note["lufs"] = m.filter(), m.I
+			if !talks[i] && slices.Contains(talks, true) {
+				gain = m.background()
+			}
 			note["evened"] = gain != ""
 		}
 		if x.Captions {
@@ -408,6 +413,15 @@ func (m loudness) filter() string {
 		return ""
 	}
 	return fmt.Sprintf(",loudnorm=%s:measured_I=%s:measured_TP=%s:measured_LRA=%s:measured_thresh=%s:offset=%s:linear=true,aresample=%d,aformat=sample_fmts=fltp:channel_layouts=stereo", loudTarget, m.I, m.TP, m.LRA, m.Thresh, m.Offset, exportRate)
+}
+
+// background is the gain of a shot in which nobody speaks. As loud as the speech, a quiet room would roar.
+func (m loudness) background() string {
+	i, err := strconv.ParseFloat(m.I, 64)
+	if err != nil || math.IsInf(i, 0) || math.IsNaN(i) || i < quietLUFS {
+		return ""
+	}
+	return fmt.Sprintf(",volume=%.2fdB", min(roomShotLUFS-i, roomRaise))
 }
 
 func (c clip) measure(ctx context.Context, progress func(float64)) (m loudness, err error) {

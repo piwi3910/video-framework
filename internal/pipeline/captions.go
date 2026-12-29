@@ -218,6 +218,8 @@ func joinShort(ps []phrase) []phrase {
 	return ps
 }
 
+const phraseLinger = 0.5 // seconds that a phrase stays after its last word
+
 // inClip keeps the phrases inside the clip, in order, and each on screen long enough.
 func inClip(ps []phrase, seconds float64) []phrase {
 	out := []phrase{}
@@ -237,6 +239,13 @@ func inClip(ps []phrase, seconds float64) []phrase {
 			continue
 		}
 		out, free = append(out, p), p.end
+	}
+	for i := range out { // reading takes a moment longer than hearing
+		next := seconds
+		if i+1 < len(out) {
+			next = out[i+1].start
+		}
+		out[i].end = max(out[i].end, min(out[i].end+phraseLinger, next))
 	}
 	return out
 }

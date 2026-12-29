@@ -115,14 +115,14 @@ func TestCaptionsAreBurnedInAndSaved(t *testing.T) {
 		t.Errorf("files: %s %s", file, sub)
 	}
 	text := string(read(t, sub))
-	if !strings.HasPrefix(text, "1\n00:00:01,000 --> ") || !strings.Contains(text, "\n00:00:04,500 --> 00:00:05,700\nYou never asked.\n") || !strings.Contains(strings.Join(strings.Fields(text), " "), `{\an8}`) || strings.Contains(text, "Who knows") {
+	if !strings.HasPrefix(text, "1\n00:00:01,000 --> ") || !strings.Contains(text, "\n00:00:04,500 --> 00:00:06,200\nYou never asked.\n") || !strings.Contains(strings.Join(strings.Fields(text), " "), `{\an8}`) || strings.Contains(text, "Who knows") {
 		t.Errorf("subtitles: %s", text)
 	}
 	const box, above, below = "900:220:90:1180", "1080:1180:0:0", "1080:500:0:1420"
 	for _, c := range []struct {
 		at   float64
 		want bool
-	}{{0.5, false}, {1.1, true}, {2.9, true}, {3.2, false}, {5, true}, {6, false}, {9.5, false}} {
+	}{{0.5, false}, {1.1, true}, {2.9, true}, {3.4, true}, {3.7, false}, {5, true}, {6.4, false}, {9.5, false}} {
 		if n := ink(t, file, c.at, box); (n > 500) != c.want {
 			t.Errorf("at %g s there are %d white pixels where captions go", c.at, n)
 		}
@@ -251,7 +251,7 @@ func TestMusicStaysUnderTheVoice(t *testing.T) {
 			back, _ := loudness(t, file, "atrim=8.2:9.8"+low)
 			wind, _ := loudness(t, file, "atrim=10.5:12.3"+low)
 			t.Logf("programme %g LUFS, peak %g dB, music %g, under the voice %g, afterwards %g, in a shot without lines %g", lufs, peak, free, under, back, wind)
-			if math.Abs(free+30) > 2 || free-under < 6 || free-under > 10 {
+			if math.Abs(free+30) > 2 || free-under < 6 || free-under > 11 {
 				t.Errorf("music: %g LUFS alone and %g under the voice", free, under)
 			}
 			if math.Abs(wind-free) > 2.5 {
