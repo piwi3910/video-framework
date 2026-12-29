@@ -85,10 +85,10 @@ export function createMockDb() {
     ],
     pools: [{ id: 'pool1', name: 'R9700', slots: 1, running: 1, loaded_model_id: 'm2' }, { id: 'pool2', name: 'CPU', slots: 4, running: 0, loaded_model_id: null }] as Pool[],
     models: [
-      { id: 'm1', name: 'Qwen3-32B', adapter: 'openai', base_url: 'http://127.0.0.1:8000/v1', model: 'qwen3-32b', capabilities: ['text'], pool_id: 'pool1', options: {}, enabled: true },
-      { id: 'm2', name: 'MiniMax-H3-video', adapter: 'comfyui', base_url: 'http://127.0.0.1:8188', model: '', capabilities: ['video'], pool_id: 'pool1', options: { workflow: 'h3.json' }, enabled: true },
-      { id: 'm3', name: 'Qwen-VL-32B', adapter: 'openai', base_url: 'http://127.0.0.1:8001/v1', model: 'qwen-vl-32b', capabilities: ['text', 'vision'], pool_id: 'pool1', options: {}, enabled: true },
-      { id: 'm4', name: 'Old writer', adapter: 'openai', base_url: 'http://127.0.0.1:8002/v1', model: 'old', capabilities: ['text'], pool_id: 'pool2', options: {}, enabled: false },
+      { id: 'm1', name: 'Qwen3-32B', adapter: 'openai', base_url: 'http://127.0.0.1:8000/v1', model: 'qwen3-32b', capabilities: ['text'], pool_id: 'pool1', options: {}, enabled: true, replicas: [] },
+      { id: 'm2', name: 'MiniMax-H3-video', adapter: 'comfyui', base_url: 'http://127.0.0.1:8188', model: '', capabilities: ['video'], pool_id: 'pool1', options: { workflow: 'h3.json' }, enabled: true, replicas: [] },
+      { id: 'm3', name: 'Qwen-VL-32B', adapter: 'openai', base_url: 'http://127.0.0.1:8001/v1', model: 'qwen-vl-32b', capabilities: ['text', 'vision'], pool_id: 'pool1', options: {}, enabled: true, replicas: [] },
+      { id: 'm4', name: 'Old writer', adapter: 'openai', base_url: 'http://127.0.0.1:8002/v1', model: 'old', capabilities: ['text'], pool_id: 'pool2', options: {}, enabled: false, replicas: [] },
     ] as Model[],
     agents: [
       { role: 'writer', name: 'Writer', description: 'Turns a brief into shots.', needs: 'text', model_id: 'm1', instructions: 'Write one action per shot.', max_attempts: 3 },

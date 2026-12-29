@@ -58,7 +58,7 @@ func (t *T) DeletePool(id string) error {
 		return err
 	}
 	var c int
-	if err := t.one(`SELECT COUNT(*) FROM models WHERE pool_id=?`, []any{id}, &c); err != nil {
+	if err := t.one(`SELECT COUNT(*) FROM models WHERE pool_id=?1 OR EXISTS (SELECT 1 FROM json_each(replicas) WHERE json_extract(value, '$.pool_id')=?1)`, []any{id}, &c); err != nil {
 		return err
 	}
 	if c > 0 {
@@ -68,17 +68,20 @@ func (t *T) DeletePool(id string) error {
 	return t.exec(`DELETE FROM pools WHERE id=?`, id)
 }
 
-const modelCols = `id, name, adapter, base_url, model, capabilities, pool_id, options, enabled`
+const modelCols = `id, name, adapter, base_url, model, capabilities, pool_id, options, enabled, replicas`
 
 func scanModel(scan func(...any) error) (m domain.Model, err error) {
-	var caps, opts string
-	if err = scan(&m.ID, &m.Name, &m.Adapter, &m.BaseURL, &m.Model, &caps, &m.PoolID, &opts, &m.Enabled); err != nil {
+	var caps, opts, reps string
+	if err = scan(&m.ID, &m.Name, &m.Adapter, &m.BaseURL, &m.Model, &caps, &m.PoolID, &opts, &m.Enabled, &reps); err != nil {
 		return
 	}
 	if err = json.Unmarshal([]byte(caps), &m.Capabilities); err != nil {
 		return
 	}
-	err = json.Unmarshal([]byte(opts), &m.Options)
+	if err = json.Unmarshal([]byte(opts), &m.Options); err != nil {
+		return
+	}
+	err = json.Unmarshal([]byte(reps), &m.Replicas)
 	return
 }
 
@@ -106,11 +109,26 @@ func (t *T) SaveModel(m domain.Model) (domain.Model, error) {
 			return m, domain.Bad("Unknown capability %q.", c)
 		}
 	}
-	if m.Adapter != "fake" && !strings.HasPrefix(m.BaseURL, "http://") && !strings.HasPrefix(m.BaseURL, "https://") {
-		return m, domain.Bad("The model needs a base URL that starts with http:// or https://.")
+	m.BaseURL = strings.TrimRight(m.BaseURL, "/")
+	m.Replicas = slices.Clone(m.Replicas)
+	if m.Replicas == nil {
+		m.Replicas = []domain.Replica{}
 	}
-	if _, err := t.Pool(m.PoolID); err != nil {
-		return m, domain.Bad("Choose the pool this model runs in.")
+	for i := range m.Replicas {
+		m.Replicas[i].BaseURL = strings.TrimRight(m.Replicas[i].BaseURL, "/")
+	}
+	seen := map[string]bool{}
+	for _, r := range m.Places() {
+		if m.Adapter != "fake" && !strings.HasPrefix(r.BaseURL, "http://") && !strings.HasPrefix(r.BaseURL, "https://") {
+			return m, domain.Bad("Each place a model runs needs a base URL that starts with http:// or https://.")
+		}
+		if _, err := t.Pool(r.PoolID); err != nil {
+			return m, domain.Bad("Choose the pool for each place this model runs.")
+		}
+		if seen[r.PoolID] {
+			return m, domain.Bad("A model can be in each pool only once.")
+		}
+		seen[r.PoolID] = true
 	}
 	for k := range m.Options {
 		if l := strings.ToLower(k); l == "api_key" || l == "token" || l == "password" {
@@ -140,8 +158,8 @@ func (t *T) SaveModel(m domain.Model) (domain.Model, error) {
 	} else {
 		m.ID = NewID()
 	}
-	err := t.exec(`INSERT INTO models(`+modelCols+`) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, adapter=excluded.adapter, base_url=excluded.base_url, model=excluded.model, capabilities=excluded.capabilities, pool_id=excluded.pool_id, options=excluded.options, enabled=excluded.enabled`,
-		m.ID, m.Name, m.Adapter, strings.TrimRight(m.BaseURL, "/"), m.Model, toJSON(m.Capabilities), m.PoolID, toJSON(m.Options), m.Enabled)
+	err := t.exec(`INSERT INTO models(`+modelCols+`) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, adapter=excluded.adapter, base_url=excluded.base_url, model=excluded.model, capabilities=excluded.capabilities, pool_id=excluded.pool_id, options=excluded.options, enabled=excluded.enabled, replicas=excluded.replicas`,
+		m.ID, m.Name, m.Adapter, m.BaseURL, m.Model, toJSON(m.Capabilities), m.PoolID, toJSON(m.Options), m.Enabled, toJSON(m.Replicas))
 	if err != nil {
 		return m, err
 	}

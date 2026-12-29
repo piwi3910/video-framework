@@ -236,6 +236,28 @@ type Model struct {
 	PoolID       string         `json:"pool_id"`
 	Options      map[string]any `json:"options"`
 	Enabled      bool           `json:"enabled"`
+	Replicas     []Replica      `json:"replicas"` // further places the same model runs
+}
+
+type Replica struct {
+	PoolID  string `json:"pool_id"`
+	BaseURL string `json:"base_url"`
+}
+
+// Places lists everywhere the model runs, its own pool first.
+func (m Model) Places() []Replica {
+	return append([]Replica{{m.PoolID, m.BaseURL}}, m.Replicas...)
+}
+
+// At is the model as it runs in one pool.
+func (m Model) At(poolID string) (Model, bool) {
+	for _, r := range m.Places() {
+		if r.PoolID == poolID {
+			m.PoolID, m.BaseURL = r.PoolID, r.BaseURL
+			return m, true
+		}
+	}
+	return m, false
 }
 
 const (

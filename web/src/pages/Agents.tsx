@@ -4,8 +4,8 @@ import { api } from '../api/client';
 import type { ModelInput, PoolInput } from '../api/client';
 import { useAction, useAgents, useModels, usePools } from '../api/hooks';
 import { keys } from '../api/keys';
-import type { Agent, Capability, Model, Pool } from '../api/types';
-import { Alert, Badge, Button, Checkbox, EmptyState, Input, Meter, Select, SettingsSection, Switch, Tabs, Textarea } from '../azrty';
+import type { Agent, Capability, Model, Pool, Replica } from '../api/types';
+import { Alert, Badge, Button, Checkbox, EmptyState, IconButton, Input, Meter, Select, SettingsSection, Switch, Tabs, Textarea } from '../azrty';
 import { ErrorNote, Load, Page, UnsavedGuard, useDraft } from '../ui/common';
 import { DASH, duration, plural } from '../ui/format';
 import { CAPABILITIES } from '../ui/labels';
@@ -80,9 +80,10 @@ function ModelDialog({ model, pools, onClose }: { model?: Model; pools: Pool[]; 
   const [form, setForm] = useState({
     name: model?.name ?? '', adapter: model?.adapter ?? ('openai' as Model['adapter']), base_url: model?.base_url ?? '', model: model?.model ?? '',
     capabilities: model?.capabilities ?? ([] as Capability[]), pool_id: model?.pool_id ?? pools[0]?.id ?? '', enabled: model?.enabled ?? true,
-    options: JSON.stringify(model?.options ?? {}, null, 2),
+    options: JSON.stringify(model?.options ?? {}, null, 2), replicas: model?.replicas ?? [],
   });
   const set = (patch: Partial<typeof form>) => setForm({ ...form, ...patch });
+  const spare = pools.find((pool) => pool.id !== form.pool_id && !form.replicas.some((replica) => replica.pool_id === pool.id));
   const save = useAction((body: ModelInput) => (model ? api.updateModel(model.id, body) : api.createModel(body)), { stale: [keys.models], done: model ? 'Model saved' : 'Model added', shown: true });
 
   async function submit() {
@@ -112,6 +113,21 @@ function ModelDialog({ model, pools, onClose }: { model?: Model; pools: Pool[]; 
         </div>
       </fieldset>
       <Select label="Pool" value={form.pool_id} options={pools.map((pool) => ({ value: pool.id, label: pool.name }))} onChange={(e) => set({ pool_id: e.target.value })} />
+      <fieldset className="st-rules">
+        <legend className="az-field__label">More places it runs</legend>
+        <p className="muted">The queue uses whichever place is free, so several jobs run at once.</p>
+        {form.replicas.map((replica, index) => {
+          const change = (patch: Partial<Replica>) => set({ replicas: form.replicas.map((r, i) => (i === index ? { ...r, ...patch } : r)) });
+          return (
+            <div key={index} className="st-inline">
+              <Input label={`Address ${index + 2}`} mono required={form.adapter !== 'fake'} value={replica.base_url} onChange={(e) => change({ base_url: e.target.value })} />
+              <Select label={`Pool ${index + 2}`} value={replica.pool_id} options={pools.map((pool) => ({ value: pool.id, label: pool.name }))} onChange={(e) => change({ pool_id: e.target.value })} />
+              <IconButton type="button" icon="trash-2" label={`Remove place ${index + 2}`} onClick={() => set({ replicas: form.replicas.filter((_, i) => i !== index) })} />
+            </div>
+          );
+        })}
+        {spare && <div><Button type="button" size="sm" variant="secondary" icon="plus" onClick={() => set({ replicas: [...form.replicas, { pool_id: spare.id, base_url: '' }] })}>Add place</Button></div>}
+      </fieldset>
       <Textarea label="Options" mono rows={5} hint="JSON. Never put a key here: set api_key_env to the name of an environment variable on the server." value={form.options} onChange={(e) => set({ options: e.target.value })} />
       <Switch label="Enabled" hint="Agents can only use enabled models" checked={form.enabled} onChange={(e) => set({ enabled: e.target.checked })} />
     </FormDialog>
@@ -119,6 +135,7 @@ function ModelDialog({ model, pools, onClose }: { model?: Model; pools: Pool[]; 
 }
 
 function ModelCard({ model, pools, onEdit, onDelete }: { model: Model; pools: Pool[]; onEdit: () => void; onDelete: () => void }) {
+  const places = [{ pool_id: model.pool_id, base_url: model.base_url }, ...model.replicas];
   const test = useAction(() => api.testModel(model.id), { stale: [], shown: true });
   return (
     <li className="az-card st-card">
@@ -126,9 +143,9 @@ function ModelCard({ model, pools, onEdit, onDelete }: { model: Model; pools: Po
       <div className="st-chips">{model.capabilities.map((c) => <Badge key={c} tone="outline">{CAPABILITIES[c]}</Badge>)}</div>
       <dl className="az-props st-props">
         <dt>Adapter</dt><dd className="az-props__mono">{model.adapter}</dd>
-        <dt>Address</dt><dd className="az-props__mono">{model.base_url || DASH}</dd>
+        <dt>Address</dt><dd className="az-props__mono">{places.map((place) => <div key={place.pool_id}>{place.base_url || DASH}</div>)}</dd>
         <dt>Model id</dt><dd className="az-props__mono">{model.model || DASH}</dd>
-        <dt>Pool</dt><dd>{pools.find((pool) => pool.id === model.pool_id)?.name ?? DASH}</dd>
+        <dt>{places.length > 1 ? 'Pools' : 'Pool'}</dt><dd>{places.map((place) => pools.find((pool) => pool.id === place.pool_id)?.name ?? DASH).join(', ')}</dd>
       </dl>
       {test.isError && <ErrorNote error={test.error} title="The test could not run" />}
       {test.data && <Alert tone={test.data.ok ? 'good' : 'bad'} title={test.data.ok ? `Answered in ${duration(test.data.ms)}` : 'The model did not answer as expected'}>{test.data.detail}</Alert>}
@@ -192,7 +209,7 @@ function PoolsTab() {
   const [editing, setEditing] = useState<Pool | 'new' | null>(null);
   const [deleting, setDeleting] = useState<Pool | null>(null);
   const remove = useAction((id: string) => api.deletePool(id), { stale: [keys.pools, keys.queue], done: 'Pool deleted', shown: true });
-  const modelsIn = (pool: Pool) => (models.data ?? []).filter((model) => model.pool_id === pool.id);
+  const modelsIn = (pool: Pool) => (models.data ?? []).filter((model) => model.pool_id === pool.id || model.replicas.some((replica) => replica.pool_id === pool.id));
   const add = <Button icon="plus" onClick={() => setEditing('new')}>New pool</Button>;
   return (
     <>

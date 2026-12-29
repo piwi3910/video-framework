@@ -196,6 +196,13 @@ func (t *T) QueueState() (q domain.QueueState, err error) {
 	return
 }
 
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
 // maxCodeJobs limits jobs that run plain code and use no model.
 const maxCodeJobs = 8
 
@@ -265,13 +272,21 @@ func (t *T) Claim() (*domain.Job, error) {
 			}
 			continue
 		}
-		p := byID[m.PoolID]
-		if p.Running >= p.Slots {
-			continue
-		}
-		isWarm := p.LoadedModelID != nil && *p.LoadedModelID == m.ID
-		if best == nil || (!warm && isWarm) {
-			best, model, warm = j, m, isWarm
+		for _, r := range m.Places() {
+			p := byID[r.PoolID]
+			if p.Running >= p.Slots {
+				continue
+			}
+			// A render that was already sent to a server is collected there, not started again elsewhere.
+			sent := j.ExternalID != "" && j.PoolID != nil && j.ModelID != nil && *j.ModelID == m.ID
+			if _, there := m.At(deref(j.PoolID)); sent && there && *j.PoolID != p.ID {
+				continue
+			}
+			isWarm := p.LoadedModelID != nil && *p.LoadedModelID == m.ID
+			if best == nil || (!warm && isWarm) {
+				at, _ := m.At(p.ID)
+				best, model, warm = j, &at, isWarm
+			}
 		}
 		if warm {
 			break
@@ -288,7 +303,7 @@ func (t *T) Claim() (*domain.Job, error) {
 		}
 		// A render that was already sent to the same model server can be picked up again.
 		ext := best.ExternalID
-		if best.ModelID == nil || *best.ModelID != model.ID {
+		if deref(best.ModelID) != model.ID || deref(best.PoolID) != model.PoolID {
 			ext = ""
 		}
 		err = t.exec(`UPDATE jobs SET status='running', attempts=attempts+1, started_at=?, finished_at=NULL, progress=0, error='', model_id=?, model_name=?, pool_id=?, external_id=? WHERE id=?`, now(), model.ID, model.Name, model.PoolID, ext, best.ID)

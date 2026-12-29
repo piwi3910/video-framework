@@ -361,7 +361,7 @@ func New(s *store.Store, q *queue.Queue, p *pipeline.Pipeline, web fs.FS) http.H
 		}
 		opts := m.Options
 		m.Options = nil // options are replaced as a whole, not merged key by key
-		m.Capabilities = slices.Clone(m.Capabilities)
+		m.Capabilities, m.Replicas = slices.Clone(m.Capabilities), slices.Clone(m.Replicas)
 		var probe struct {
 			Options *map[string]any `json:"options"`
 		}
@@ -468,7 +468,16 @@ func (a *server) testModel(w http.ResponseWriter, r *http.Request) {
 	var detail string
 	ad, err := adapter.For(m)
 	if err == nil {
-		detail, err = ad.Test(ctx, m)
+		for _, r := range m.Places() { // every place has to work
+			at, _ := m.At(r.PoolID)
+			if detail, err = ad.Test(ctx, at); err != nil {
+				err = fmt.Errorf("%s: %w", r.BaseURL, err)
+				break
+			}
+		}
+	}
+	if n := len(m.Replicas); err == nil && n > 0 {
+		detail += fmt.Sprintf(" All %d places work.", n+1)
 	}
 	if err != nil {
 		detail = err.Error()

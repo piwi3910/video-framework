@@ -43,8 +43,37 @@ CREATE INDEX IF NOT EXISTS jobs_shot ON jobs(shot_id);
 CREATE TABLE IF NOT EXISTS job_deps(job_id TEXT NOT NULL REFERENCES jobs(id), dep_id TEXT NOT NULL REFERENCES jobs(id), PRIMARY KEY(job_id, dep_id));
 CREATE INDEX IF NOT EXISTS job_deps_dep ON job_deps(dep_id);
 CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, v TEXT NOT NULL);
-PRAGMA user_version = 1;
 `
+
+// Each step runs once, in order, and takes the database to the next version.
+var migrations = []string{
+	`SELECT 1`, // version 1 is the schema above
+	`ALTER TABLE models ADD COLUMN replicas TEXT NOT NULL DEFAULT '[]'`,
+}
+
+func migrate(db *sql.DB) error {
+	var v int
+	if err := db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
+		return err
+	}
+	for ; v < len(migrations); v++ {
+		tx, err := db.Begin()
+		if err != nil {
+			return err
+		}
+		if _, err = tx.Exec(migrations[v]); err == nil {
+			_, err = tx.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, v+1))
+		}
+		if err != nil {
+			tx.Rollback()
+			return err
+		}
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 type Store struct {
 	db   *sql.DB
@@ -68,6 +97,10 @@ func Open(root string) (*Store, error) {
 	if _, err := db.Exec(schema); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("create tables: %w", err)
+	}
+	if err := migrate(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("update tables: %w", err)
 	}
 	return &Store{db: db, Root: root, subs: map[chan domain.Event]struct{}{}, dirty: map[string]*time.Timer{}}, nil
 }

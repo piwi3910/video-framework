@@ -251,6 +251,10 @@ func (p *Pipeline) load(ctx context.Context, j domain.Job) (l loaded, err error)
 			if l.model, err = t.Model(*j.ModelID); err != nil {
 				return err
 			}
+			var ok bool
+			if l.model, ok = l.model.At(*j.PoolID); !ok {
+				return errors.New("the model no longer runs in the pool this job was given")
+			}
 		}
 		if j.TakeID == nil {
 			return nil

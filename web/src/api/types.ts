@@ -32,7 +32,8 @@ export interface Job { id: ID; project_id: ID; shot_id: ID | null; take_id: ID |
 export type Capability = 'text' | 'vision' | 'image' | 'video' | 'audio';
 /** A place work runs. slots = how many jobs it takes at once. */
 export interface Pool { id: ID; name: string; slots: number; running: number; loaded_model_id: ID | null }
-export interface Model { id: ID; name: string; adapter: 'openai' | 'comfyui' | 'fake'; base_url: string; model: string; capabilities: Capability[]; pool_id: ID; options: Record<string, unknown>; enabled: boolean }
+export interface Model { id: ID; name: string; adapter: 'openai' | 'comfyui' | 'fake'; base_url: string; model: string; capabilities: Capability[]; pool_id: ID; options: Record<string, unknown>; enabled: boolean; /** further places the same model runs */ replicas: Replica[] }
+export interface Replica { pool_id: ID; base_url: string }
 
 export type AgentRole = 'writer' | 'casting' | 'renderer' | 'reviewer' | 'rule_checker' | 'repair';
 export interface Agent { role: AgentRole; name: string; description: string; needs: Capability; model_id: ID | null; instructions: string; max_attempts: number }

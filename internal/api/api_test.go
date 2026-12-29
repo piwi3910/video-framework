@@ -282,6 +282,41 @@ func TestAgentsPointToDifferentModels(t *testing.T) {
 	eventually(t, "the shot needs you", func() bool { return e.shot(s.shot.ID).Status == domain.ShotNeedsYou })
 }
 
+func TestOneModelRunsInSeveralPools(t *testing.T) {
+	e := start(t, t.TempDir())
+	m := e.practice(M{"delay_ms": 300})
+	do[any](e, "PATCH", "/pools/"+m.PoolID, M{"slots": 1}, 200)
+	more := []M{}
+	for i := range 3 {
+		p := do[domain.Pool](e, "POST", "/pools", M{"name": fmt.Sprint("GPU ", i), "slots": 1}, 201)
+		more = append(more, M{"pool_id": p.ID})
+	}
+	do[any](e, "PATCH", "/models/"+m.ID, M{"replicas": append(more, M{"pool_id": m.PoolID})}, 400)
+	m = do[domain.Model](e, "PATCH", "/models/"+m.ID, M{"replicas": more}, 200)
+	do[any](e, "DELETE", "/pools/"+m.Replicas[2].PoolID, nil, 409)
+	if x := do[M](e, "POST", "/models/"+m.ID+"/test", nil, 200); !strings.Contains(x["detail"].(string), "All 4 places") {
+		t.Fatal(x)
+	}
+	s := e.story()
+	for range 8 {
+		do[domain.Job](e, "POST", "/items/"+s.character.ID+"/generate", M{"role": "front"}, 201)
+	}
+	most := 0
+	eventually(t, "all eight are done", func() bool {
+		q := do[domain.QueueState](e, "GET", "/queue", nil, 200)
+		for _, p := range q.Pools {
+			if p.Running > 1 {
+				t.Fatalf("%d jobs in one slot", p.Running)
+			}
+		}
+		most = max(most, q.Counts[domain.JobRunning])
+		return q.Counts[domain.JobSucceeded] == 8
+	})
+	if most != 4 {
+		t.Fatalf("%d ran at once, want 4", most)
+	}
+}
+
 func TestScheduleCancelAndRetry(t *testing.T) {
 	e := start(t, t.TempDir())
 	e.practice(M{"delay_ms": 60000})
