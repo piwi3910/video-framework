@@ -236,6 +236,7 @@ func TestSoundSpeaks(t *testing.T) {
 		want        bool
 	}{
 		{"extra words", "It found me. Light it. Here I did.", domain.Take{Spec: line, Voice: f, Sound: f}, true},
+		{"a number in digits", "it found me light it 10 of them", domain.Take{Spec: line, Voice: f, Sound: f}, true},
 		{"a wrong line", "It found her. Light it.", domain.Take{Spec: line, Voice: f, Sound: f}, false},
 		{"no speaker", "Hm yes", domain.Take{Sound: f}, true},
 		{"the renderer spoke", "It found me. Light it. Here.", domain.Take{Spec: line, Sound: f}, false},
@@ -245,5 +246,18 @@ func TestSoundSpeaks(t *testing.T) {
 		if got != c.want || (m.Findings[0].Severity == domain.SeverityWarn) != c.want {
 			t.Errorf("%s: %v %+v", c.name, got, m.Findings)
 		}
+	}
+}
+
+func TestAgeOnlyWarnsWhenOlder(t *testing.T) {
+	rl := ruleOutput{Rules: []string{"Wren: The woman is an adult in her thirties.", "Wren: She wears a green coat."}}
+	for seen, want := range map[string]string{"She has wrinkles.": domain.SeverityWarn, "She looks like a teenager.": domain.SeverityFail} {
+		rl.Checks = []RuleCheck{{Rule: 1, Seen: seen, Answer: "no"}, {Rule: 2, Seen: "A red coat.", Answer: "no"}}
+		if got := Judge(0, Review{}, rl, adapter.Measurement{}); got[0].Severity != want || got[1].Severity != domain.SeverityFail {
+			t.Errorf("%s: %+v", seen, got)
+		}
+	}
+	if got := onlyWords("10 years, it's 40."); got != "ten years its 40" {
+		t.Error(got)
 	}
 }

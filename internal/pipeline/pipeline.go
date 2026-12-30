@@ -16,7 +16,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -836,6 +838,13 @@ func mostlyWrong(all []spot, what string) bool {
 	return bad > good
 }
 
+// An age is a guess: the checker makes everybody with real skin and hard light older than they are, whatever it is told.
+// So looking older only warns. Looking like a minor still fails.
+var (
+	ageRule  = regexp.MustCompile(`(?i)\b(twenties|thirties|forties|fifties|sixties|seventies|eighties|years old|year-old|middle-aged)\b`)
+	tooYoung = regexp.MustCompile(`(?i)\b(child|children|childlike|kid|teen\w*|minor|underage|under 18|girl|boy|young\w*|adolescent|juvenile)\b`)
+)
+
 // Judge is the only place that turns observations into a verdict. It is plain code on purpose.
 func Judge(people int, v Review, rl ruleOutput, m adapter.Measurement) []domain.Finding {
 	out := []domain.Finding{}
@@ -860,7 +869,11 @@ func Judge(people int, v Review, rl ruleOutput, m adapter.Measurement) []domain.
 	}
 	for _, c := range rl.Checks {
 		if c.Answer == "no" {
-			add("L-RULE", domain.SeverityFail, "rule checker", "%s Seen: %s", sentence(rl.Rules[c.Rule-1]), c.Seen)
+			sev := domain.SeverityFail
+			if ageRule.MatchString(rl.Rules[c.Rule-1]) && !tooYoung.MatchString(c.Seen) {
+				sev = domain.SeverityWarn
+			}
+			add("L-RULE", sev, "rule checker", "%s Seen: %s", sentence(rl.Rules[c.Rule-1]), c.Seen)
 		}
 	}
 	for _, f := range m.Findings {
@@ -970,9 +983,17 @@ func soundSpeaks(m adapter.Measurement, k domain.Take) (adapter.Measurement, boo
 	return m, found
 }
 
-// onlyWords leaves lower-case words with one space between them.
+var numbers = strings.Fields("zero one two three four five six seven eight nine ten eleven twelve")
+
+// onlyWords leaves lower-case words with one space between them. Small numbers are written out, as in a script.
 func onlyWords(s string) string {
-	return strings.Join(strings.FieldsFunc(strings.ToLower(strings.ReplaceAll(s, "'", "")), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }), " ")
+	ws := strings.FieldsFunc(strings.ToLower(strings.ReplaceAll(s, "'", "")), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+	for i, w := range ws {
+		if n, err := strconv.Atoi(w); err == nil && n >= 0 && n < len(numbers) {
+			ws[i] = numbers[n]
+		}
+	}
+	return strings.Join(ws, " ")
 }
 
 // plannedCuts takes the cuts out of the findings that the shot asked for. A missing one only warns: a cut between
