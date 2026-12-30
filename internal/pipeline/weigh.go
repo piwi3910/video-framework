@@ -21,7 +21,7 @@ func (p *Pipeline) weigh(ctx context.Context, l loaded, fs []domain.Finding) ([]
 	out := slices.Clone(fs)
 	var fr []adapter.Blob
 	for i, f := range out {
-		if f.Code != "R-MALFORMED" || f.Severity != domain.SeverityFail {
+		if f.Code != "R-MALFORMED" && f.Code != "L-RULE" || f.Severity != domain.SeverityFail {
 			continue
 		}
 		if fr == nil {
@@ -52,7 +52,7 @@ func (p *Pipeline) weigh(ctx context.Context, l loaded, fs []domain.Finding) ([]
 			Where   string `json:"where"`
 			Looks   string `json:"looks"`
 			Notices string `json:"notices"`
-		}](ctx, ask, adapter.ChatRequest{Images: fr, User: fmt.Sprintf("Frames of a short film clip, in order. People watch it once, on a phone, at normal speed. Somebody who looked at one enlarged frame says: %q\nSay where in the picture that is, how large and how well lit it is, and how it looks in these frames. Then answer: does a viewer who follows the story notice something wrong there? A hand that is small, dark, blurred, half hidden or at the edge of the picture isn't noticed. An extra finger, a twisted face or a melted thing in the middle of the picture is.", f.Detail),
+		}](ctx, ask, adapter.ChatRequest{Images: fr, User: fmt.Sprintf("Frames of a short film clip, in order. People watch it once, on a phone, at normal speed. Somebody who looked at one enlarged frame says: %q\nSay where in the picture that is, how large and how well lit it is, and how it looks in these frames. Then answer: does a viewer who follows the story notice something wrong there? A hand that is small, dark, blurred, half hidden or at the edge of the picture isn't noticed. An extra finger, a twisted face or a melted thing in the middle of the picture is. Wrong clothes or hair are noticed. A claim that makes no sense, such as a door that isn't made of the stone of the wall, is not.", f.Detail),
 			Schema: inOrder{{"where", typ("string")}, {"looks", typ("string")}, {"notices", enum("yes", "maybe", "no")}}})
 		if err != nil {
 			return nil, err
