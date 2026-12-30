@@ -51,8 +51,12 @@ func soundPrompt(spec domain.ShotSpec) string {
 		"\nnon_diegetic_music: N/A"
 }
 
+type soundInput struct {
+	SameSound bool `json:"same_sound"` // make it as it was, and only take out what the check heard in it
+}
+
 // Resound makes the sound of a finished take again. The picture stays as it is.
-func (p *Pipeline) Resound(t *store.T, takeID string) (j domain.Job, err error) {
+func (p *Pipeline) Resound(t *store.T, takeID string, in soundInput) (j domain.Job, err error) {
 	k, err := t.Take(takeID)
 	if err != nil {
 		return
@@ -87,7 +91,12 @@ func (p *Pipeline) Resound(t *store.T, takeID string) (j domain.Job, err error) 
 	if len(open) > 0 {
 		return j, domain.Busy("This take is still being upscaled or getting a new sound. Wait for that first.")
 	}
-	return t.Enqueue(store.NewJob{ProjectID: proj.ID, ShotID: s.ID, TakeID: k.ID, Type: "resound", Agent: domain.RoleSound, Title: fmt.Sprintf("Make sound: %s, take %d", s.Title, k.Number), Input: map[string]any{}})
+	return t.Enqueue(store.NewJob{ProjectID: proj.ID, ShotID: s.ID, TakeID: k.ID, Type: "resound", Agent: domain.RoleSound, Title: fmt.Sprintf("Make sound: %s, take %d", s.Title, k.Number), Input: in})
+}
+
+// NewSound is what the user asks for with a button: another sound.
+func (p *Pipeline) NewSound(t *store.T, takeID string) (domain.Job, error) {
+	return p.Resound(t, takeID, soundInput{})
 }
 
 // sound is the sound step. It watches the finished picture, so a sound starts when its cause is seen, and lays the
@@ -124,7 +133,11 @@ func (p *Pipeline) sound(ctx context.Context, r queue.Run) (res queue.Result, er
 		}
 	}
 	q := adapter.MediaRequest{Kind: "sound", Prompt: soundPrompt(l.take.Spec), Frames: was.frames, Seed: l.take.Seed}
-	if r.Job.Type == "resound" {
+	var in soundInput
+	if err = json.Unmarshal(r.Job.Input, &in); err != nil {
+		return
+	}
+	if r.Job.Type == "resound" && !in.SameSound {
 		q.Seed = seed()
 	}
 	if extra := strings.TrimSpace(l.agent.Instructions); extra != "" {
@@ -153,17 +166,30 @@ func (p *Pipeline) sound(ctx context.Context, r queue.Run) (res queue.Result, er
 		return
 	}
 	defer os.RemoveAll(dir)
-	raw, room, track := filepath.Join(dir, "raw"), filepath.Join(dir, "room.wav"), filepath.Join(dir, "track.wav")
+	raw, pcm, room, track := filepath.Join(dir, "raw"), filepath.Join(dir, "pcm"), filepath.Join(dir, "room.wav"), filepath.Join(dir, "track.wav")
 	if err = os.WriteFile(raw, b.Data, 0o644); err != nil {
 		return
 	}
-	hush := ""
-	for _, x := range said.Lines {
-		// 1 outside the line, 0 inside it, with ramps of 60 ms.
-		hush += fmt.Sprintf(",volume='1-clip((t-%.3f)/0.06,0,1)*clip((%.3f-t)/0.06,0,1)':eval=frame", x.Start-hushBefore, x.End+hushAfter)
-	}
 	if err = run(ctx, "ffmpeg", "-v", "error", "-nostdin", "-y", "-protocol_whitelist", "file", "-i", "file:"+raw,
-		"-filter_complex", fmt.Sprintf("%s,asetnsamples=480%s,"+even+",apad,atrim=end_sample=%d[o]", steadySound, hush, samples(was.frames)), "-map", "[o]", "-c:a", "pcm_f32le", room); err != nil {
+		"-filter_complex", fmt.Sprintf("%s,apad,atrim=end_sample=%d[o]", steadySound, samples(was.frames)), "-map", "[o]", "-c:a", "pcm_f32le", "-f", "f32le", pcm); err != nil {
+		return
+	}
+	spans := make([]span, 0, len(said.Lines))
+	for _, x := range said.Lines {
+		spans = append(spans, span{x.Start - hushBefore, x.End + hushAfter})
+	}
+	if r.Job.Type == "resound" {
+		more, err := p.murmurs(ctx, l.take.ID, spans)
+		if err != nil {
+			return res, err
+		}
+		spans = append(spans, more...)
+	}
+	if err = hushFile(pcm, spans); err != nil {
+		return
+	}
+	if err = run(ctx, "ffmpeg", "-v", "error", "-nostdin", "-y", "-protocol_whitelist", "file", "-f", "f32le", "-ar", strconv.Itoa(voiceRate), "-ac", "2", "-i", "file:"+pcm,
+		"-af", even, "-c:a", "pcm_f32le", room); err != nil {
 		return
 	}
 	m, err := clip{path: room}.measure(ctx, func(float64) {})

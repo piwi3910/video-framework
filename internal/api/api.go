@@ -297,7 +297,7 @@ func New(s *store.Store, q *queue.Queue, p *pipeline.Pipeline, web fs.FS) http.H
 	})
 	handle(a, "GET /api/shots/{id}/takes", ok, func(t *store.T, r R) ([]domain.Take, error) { return t.Takes(id(r)) })
 	handle(a, "POST /api/takes/{id}/approve", ok, func(t *store.T, r R) (domain.Shot, error) { return p.Approve(t, id(r)) })
-	handle(a, "POST /api/takes/{id}/sound", made, func(t *store.T, r R) (domain.Job, error) { return p.Resound(t, id(r)) })
+	handle(a, "POST /api/takes/{id}/sound", made, func(t *store.T, r R) (domain.Job, error) { return p.NewSound(t, id(r)) })
 	handle(a, "POST /api/takes/{id}/reject", made, func(t *store.T, r R) ([]domain.Job, error) {
 		var in struct {
 			Reason string `json:"reason"`

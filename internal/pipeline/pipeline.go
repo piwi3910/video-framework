@@ -928,7 +928,7 @@ func (p *Pipeline) decide(ctx context.Context, r queue.Run) (res queue.Result, e
 		}
 		if murmur && !fails {
 			var busy domain.Conflict
-			if _, err := p.Resound(t, k.ID); err != nil && !errors.As(err, &busy) {
+			if _, err := p.Resound(t, k.ID, soundInput{SameSound: true}); err != nil && !errors.As(err, &busy) {
 				return err
 			}
 		}
@@ -946,7 +946,7 @@ func (p *Pipeline) decide(ctx context.Context, r queue.Run) (res queue.Result, e
 
 // soundSpeaks finds words that only the sound step can have made: the lines of a take are recorded beforehand, so
 // when all of them are heard, whatever else is heard was mumbled by the sound model. New sound takes minutes, a new
-// picture takes half an hour.
+// picture takes half an hour. It comes from moving lips, so another seed mumbles in the same place.
 func soundSpeaks(m adapter.Measurement, k domain.Take) (adapter.Measurement, bool) {
 	heard, _ := m.Measured["heard"].(string)
 	if k.Sound == nil || heard == "" || len(k.Spec.Dialogue) > 0 && k.Voice == nil {
@@ -964,7 +964,7 @@ func soundSpeaks(m adapter.Measurement, k domain.Take) (adapter.Measurement, boo
 	for i, f := range m.Findings {
 		if f.Code == "F-WORDS" && f.Severity == domain.SeverityFail {
 			m.Findings[i].Severity, found = domain.SeverityWarn, true
-			m.Findings[i].Detail += " The other words came from the sound, not from the picture, so only the sound is made again."
+			m.Findings[i].Detail += " The other words came from the sound, not from the picture, so they are taken out of the sound."
 		}
 	}
 	return m, found
