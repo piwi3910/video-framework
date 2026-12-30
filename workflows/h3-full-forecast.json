@@ -109,7 +109,7 @@
       "class_type": "BasicScheduler",
       "inputs": {
         "model": [
-          "17",
+          "6",
           0
         ],
         "scheduler": "beta",
@@ -226,21 +226,16 @@
       }
     },
     "17": {
-      "class_type": "BlockSparseAttention",
+      "class_type": "ForecastCache",
       "inputs": {
         "model": [
           "6",
           0
         ],
-        "selection": "spark-attn",
-        "selection.keep_percent": 20,
-        "start_percent": 0.0,
-        "end_percent": 1.0,
-        "dense_blocks": "",
-        "min_tokens": 12288,
-        "extra_tokens": 0,
-        "sink_conditioning": "exact_kv_and_rows",
-        "verbose": true
+        "reuse_threshold": 0.2,
+        "start_percent": 0.15,
+        "end_percent": 0.9,
+        "max_skip": 2
       }
     }
   },
