@@ -15,7 +15,7 @@ PAUSE, LOUD = 0.25, 0.01  # seconds of quiet that part two phrases, and the leve
 OPEN = 1.2  # gap between the lips in percent of the height of the face. Closed lips measure 0.1 to 0.8
 SEEN, FITS = 0.8, 0.25  # share of a phrase in which a face must be seen, and in which the mouth must be open
 GAP, LONG = 0.2, 0.4  # seconds of closed lips inside words, and the least length of the movement for a phrase
-FAR, ONSET = 1.5, 0.04  # seconds a phrase may move, and how much earlier lips open than a sound starts
+FAR, ONSET = 3.0, 0.04  # seconds a phrase may move, and how much earlier lips open than a sound starts
 
 
 def phrases(a: np.ndarray) -> list[tuple[float, float]]:
