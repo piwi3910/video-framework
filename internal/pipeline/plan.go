@@ -94,7 +94,7 @@ const planRules = `You plan one episode of a short drama that is watched upright
 - The ending is a picture or a sentence that opens a question.
 - Few people and few places: 1 to 3 characters who matter, 1 or 2 places for a minute. At most two people are in the picture together.
 - Only actions that everybody has seen a thousand times: walking, sitting down, handing something over, opening a door, turning away. No fights, no crowds, no tricks with tools, no small print that has to be read.
-- look: what a camera sees, in one or two sentences, and nothing about feelings or story. A person: age, face, hair, build and one feature that only this person has. Leave clothes out of it. A place: size, materials, colours, where the light comes from and two landmarks.
+- look: what a camera sees, in one or two sentences, and nothing about feelings or story. A person: age, face, hair, build and one feature that only this person has. Leave clothes out of it. A place: size, materials, colours, where the light comes from and two landmarks that are fixed, such as a window, a fireplace or a beam. Nothing loose that somebody could pick up: tables and shelves are bare, and a cup or a candle that matters is a prop.
 - clothes: every piece with its colour and cut, the same for the whole episode.
 - voice: sex, age, pitch, pace and texture, such as "a woman of 40, low and dry, slow, with a slight rasp".
 - props: only objects that somebody handles and that matter to the story.

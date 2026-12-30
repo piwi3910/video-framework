@@ -229,6 +229,9 @@ func BuildPrompt(p domain.Project, spec domain.ShotSpec, refs []RefItem) (out Pr
 			if r.Item.Kind == domain.KindCharacter {
 				k = "face, hairstyle and clothing all retained"
 			}
+			if r.Item.Kind == domain.KindPlace { // things that stood in the picture of a room turned up in one cut of six
+				k = "walls, windows, beams, furniture and colours all retained; what stands on tables, shelves and the floor follows the shots described below"
+			}
 			if room > 0 && r.Item.Kind != domain.KindPlace { // or the wall of the studio photo turns up in close-ups
 				k += fmt.Sprintf("; the plain background of the picture is not used, everything happens in <Subject %d>", room)
 			}

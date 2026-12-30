@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"image"
 	"image/color"
-	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -43,6 +42,17 @@ type Watch struct {
 	Seen   []string  `json:"seen"`  // per cut
 	Light  []float64 `json:"light"` // how bright each cut is, from 0 to 100
 	Misses []Miss    `json:"misses"`
+	Facts  []Checks  `json:"facts"` // per cut, so that the next take is asked the same
+}
+
+// Checks are the things that must be true at the end of a cut with this text.
+type Checks struct {
+	Text  string `json:"text"`
+	Facts []Fact `json:"facts"`
+}
+type Fact struct {
+	Fact     string `json:"fact"`
+	Opposite string `json:"opposite"`
 }
 
 // framesBetween takes n stills, evenly spread over a part of a video.
@@ -142,7 +152,7 @@ func (p *Pipeline) compare(ctx context.Context, r queue.Run, l loaded) (res Watc
 		cuts = []domain.Cut{{Framing: l.take.Spec.Framing, Action: l.take.Spec.Action}}
 	}
 	s := typ("string")
-	out := Watch{Seen: []string{}, Misses: []Miss{}}
+	out := Watch{Seen: []string{}, Misses: []Miss{}, Facts: []Checks{}}
 	for i, c := range cuts {
 		from, to := at[i]+0.05, at[i+1]-0.05
 		fr, err := p.framesBetween(ctx, *l.take.Media, from, to, min(watchMost, max(4, int(math.Ceil((to-from)*2)))), watchWidth)
@@ -167,7 +177,12 @@ func (p *Pipeline) compare(ctx context.Context, r queue.Run, l loaded) (res Watc
 		if err != nil {
 			return res, err
 		}
-		wrong, err := p.facts(ctx, ll, fr, l.take.Spec.Action, c)
+		known, err := p.factsFor(ctx, ll, l.take, c)
+		if err != nil {
+			return res, err
+		}
+		out.Facts = append(out.Facts, known)
+		wrong, err := p.facts(ctx, ll, fr, known.Facts)
 		if err != nil {
 			return res, err
 		}
@@ -189,64 +204,108 @@ func (p *Pipeline) compare(ctx context.Context, r queue.Run, l loaded) (res Watc
 	return out, nil
 }
 
-// facts takes the plan of a cut apart and checks each thing by itself. Asked about "the wand hovers above the tiny
-// blue flame" as a whole, the model saw a wand and a flame and was content, while the flame was large and yellow.
-func (p *Pipeline) facts(ctx context.Context, l loaded, fr []adapter.Blob, shot string, c domain.Cut) (out []Miss, err error) {
+// factsFor takes the plan of a cut apart into things to check. Two takes that look the same once got another verdict
+// because each was asked about other facts, so a text gets its facts once and every take of the shot is asked the same.
+func (p *Pipeline) factsFor(ctx context.Context, l loaded, k domain.Take, c domain.Cut) (Checks, error) {
+	out := Checks{Text: strings.Join([]string{k.Spec.Action, c.Framing, c.Action}, "\n")}
+	err := p.S.Do(ctx, func(t *store.T) error {
+		ks, err := t.Takes(k.ShotID)
+		if err != nil {
+			return err
+		}
+		for _, x := range ks {
+			b, err := t.StepOutput(x.ID, "watch")
+			if err != nil {
+				return err
+			}
+			var w Watch
+			if json.Unmarshal(b, &w) != nil {
+				continue
+			}
+			for _, f := range w.Facts {
+				if f.Text == out.Text && len(f.Facts) > 0 {
+					out.Facts = f.Facts
+					return nil
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil || out.Facts != nil {
+		return out, err
+	}
 	s := typ("string")
-	plan, err := chat[struct {
-		Facts []struct {
-			Fact     string `json:"fact"`
-			Opposite string `json:"opposite"`
-		} `json:"facts"`
-	}](ctx, l, adapter.ChatRequest{User: fmt.Sprintf("The plan of one piece of a film shot.\nThe whole shot, only so that you know the story: %s\nThis piece, picture: %s\nThis piece, action: %s\n\nWhat must be true in the last picture of this piece for the story to work? Use only what the action of this piece says, because the rest of the shot happens in other pieces. Write one to four facts about people and things, the most important first. Each fact is one short sentence about one property that a still picture can show: where a person or thing is, who holds it, whether it touches something, whether it is open, lit, broken, large or tiny, and its colour when the plan names it. Split what the plan says in one breath: \"the wand hovers above the tiny blue flame\" is three facts. For each one give the opposite, the picture that would tell another story. Leave out light in the room, faces, looks, small gestures, camera and framing.", shot, c.Framing, c.Action),
+	plan, err := chat[Checks](ctx, l, adapter.ChatRequest{User: fmt.Sprintf("The plan of one piece of a film shot.\nThe whole shot, only so that you know the story: %s\nThis piece, picture: %s\nThis piece, action: %s\n\nWhat must be true in the last picture of this piece for the story to work? Use only what the action of this piece says, because the rest of the shot happens in other pieces. Write one to four facts about people and things, the most important first. Each fact is one short sentence about one property that a still picture can show: where a person or thing is, who holds it, whether it touches something, whether it is open, lit, broken, large or tiny, and its colour when the plan names it. Split what the plan says in one breath: \"the wand hovers above the tiny blue flame\" is three facts. For each one give the opposite, the picture that would tell another story. Leave out light in the room, faces, looks, small gestures, camera and framing.", k.Spec.Action, c.Framing, c.Action),
 		Schema: inOrder{{"facts", arr(inOrder{{"fact", s}, {"opposite", s}})}}})
-	if err != nil || len(plan.Facts) == 0 {
-		return nil, err
+	out.Facts = plan.Facts[:min(4, len(plan.Facts))]
+	return out, err
+}
+
+// facts checks each thing by itself. Asked about "the wand hovers above the tiny blue flame" as a whole, the model saw
+// a wand and a flame and was content, while the flame was large and yellow. A fact is only wrong when three looks say
+// so: the second has the two sentences the other way round, and the third sees only the last picture.
+func (p *Pipeline) facts(ctx context.Context, l loaded, fr []adapter.Blob, fs []Fact) (out []Miss, err error) {
+	if len(fs) == 0 {
+		return nil, nil
 	}
-	fs := plan.Facts[:min(4, len(plan.Facts))]
 	last := fr[max(0, len(fr)-3):]
-	q := strings.Builder{}
-	for i, f := range fs {
-		fmt.Fprintf(&q, "%d. A: %s B: %s\n", i+1, sentence(f.Fact), sentence(f.Opposite))
-	}
 	type answer struct {
 		Number int    `json:"number"`
 		Seen   string `json:"seen"`
 		Which  string `json:"which"`
 	}
-	ask := func() (map[int]answer, error) {
+	wrong := map[int]string{} // what was seen instead
+	for look := range 3 {
+		a, b, images := "A", "B", last
+		if look == 1 {
+			a, b = "B", "A"
+		} else if look == 2 {
+			images = last[len(last)-1:]
+		}
+		q := strings.Builder{}
+		for i, f := range fs {
+			if _, still := wrong[i]; look > 0 && !still {
+				continue
+			}
+			one, two := f.Fact, f.Opposite
+			if look == 1 {
+				one, two = two, one
+			}
+			fmt.Fprintf(&q, "%d. A: %s B: %s\n", i+1, sentence(one), sentence(two))
+		}
 		got, err := chat[struct {
 			Answers []answer `json:"answers"`
-		}](ctx, l, adapter.ChatRequest{Images: last, User: "The last pictures of a piece of film, about half a second apart. For each number, describe that person or thing as it is in the last picture: its place, size and colour. Then say which sentence fits the last picture better: A, B, or \"unclear\" when it is outside the picture, too small or in between.\n" + q.String(),
-			Schema: inOrder{{"answers", arr(inOrder{{"number", typ("integer")}, {"seen", s}, {"which", enum("A", "B", "unclear")}})}}})
-		m := map[int]answer{}
-		for _, a := range got.Answers {
-			m[a.Number] = a
+		}](ctx, l, adapter.ChatRequest{Images: images, User: "The last pictures of a piece of film, about half a second apart. For each number, describe that person or thing as it is in the last picture: its place, size and colour. Then say which sentence fits the last picture better: A, B, or \"unclear\" when it is outside the picture, too small or in between.\n" + q.String(),
+			Schema: inOrder{{"answers", arr(inOrder{{"number", typ("integer")}, {"seen", typ("string")}, {"which", enum(a, b, "unclear")}})}}})
+		if err != nil {
+			return nil, err
 		}
-		return m, err
+		now := map[int]string{}
+		for _, x := range got.Answers {
+			i := x.Number - 1
+			if i < 0 || i >= len(fs) || x.Which != b {
+				continue
+			}
+			if before, still := wrong[i]; look == 0 {
+				now[i] = x.Seen
+			} else if still {
+				now[i] = before
+			}
+		}
+		if wrong = now; len(wrong) == 0 {
+			return nil, nil
+		}
 	}
-	first, err := ask()
-	if err != nil {
-		return nil, err
-	}
-	if !slices.ContainsFunc(slices.Collect(maps.Values(first)), func(a answer) bool { return a.Which == "B" }) {
-		return nil, nil
-	}
-	second, err := ask() // one answer in four changed when the same take was asked about again
-	if err != nil {
-		return nil, err
-	}
-	for n := range len(fs) {
-		a := first[n+1]
-		if a.Which != "B" || second[n+1].Which != "B" {
+	for i, f := range fs {
+		seen, ok := wrong[i]
+		if !ok {
 			continue
 		}
-		f := fs[a.Number-1]
-		m := Miss{Planned: "At the end: " + f.Fact, Seen: a.Seen, Kind: "action", Weight: "story", Repeated: true}
-		if len(a.Seen) < 5 { // it only names the letter
+		m := Miss{Planned: "At the end: " + f.Fact, Seen: seen, Kind: "action", Weight: "story", Repeated: true}
+		if len(seen) < 5 { // it only names the letter
 			m.Seen = f.Opposite
 		}
-		if trivial.MatchString(f.Fact) || unseen.MatchString(a.Seen) {
+		if trivial.MatchString(f.Fact) || unseen.MatchString(seen) {
 			m.Weight, m.Repeated = "small", false
 		}
 		out = append(out, m)
@@ -260,15 +319,30 @@ var (
 	unseen  = regexp.MustCompile(`(?i)\b(not visible|no \w+( \w+){0,4} (is )?visible|isn't visible|out of (the )?(frame|picture)|outside the (frame|picture))\b`)
 )
 
-// lookAgain asks one question about one claim, and wants to hear what speaks for the take first.
+// lookAgain asks one question about one claim, and wants to hear what speaks for the take first. When the answer goes
+// against the take it is asked once more with every second frame, because a verdict that hangs on the choice of frames
+// isn't one.
 func (p *Pipeline) lookAgain(ctx context.Context, l loaded, fr []adapter.Blob, m Miss) (bool, error) {
-	x, err := chat[struct {
-		For     string `json:"for"`
-		Against string `json:"against"`
-		Shown   string `json:"shown"`
-	}](ctx, l, adapter.ChatRequest{Images: fr, User: fmt.Sprintf("Frames of one piece of film, in order. The plan: %q. First say what in the frames fits it, then what speaks against it. Then answer: would a viewer understand that this is shown? What counts is the result: a door that ends up open was opened, also when nobody touches its bolt. Looking at something outside the frame is shown when the eyes move there. A state that is reached in the course of the piece is shown, also when the plan has it from the start. Answer no only when neither the action nor its result can be seen in any frame.", m.Planned),
-		Schema: inOrder{{"for", typ("string")}, {"against", typ("string")}, {"shown", enum("yes", "partly", "no")}}})
-	return x.Shown == "no", err
+	for look := range 2 {
+		images := fr
+		if look == 1 {
+			images = nil
+			for i := len(fr) - 1; i >= 0; i -= 2 { // with the last one, which shows the result
+				images = append(images, fr[i])
+			}
+			slices.Reverse(images)
+		}
+		x, err := chat[struct {
+			For     string `json:"for"`
+			Against string `json:"against"`
+			Shown   string `json:"shown"`
+		}](ctx, l, adapter.ChatRequest{Images: images, User: fmt.Sprintf("Frames of one piece of film, in order. The plan: %q. First say what in the frames fits it, then what speaks against it. Then answer: would a viewer understand that this is shown? What counts is the result: a door that ends up open was opened, also when nobody touches its bolt. Looking at something outside the frame is shown when the eyes move there. A state that is reached in the course of the piece is shown, also when the plan has it from the start. Answer no only when neither the action nor its result can be seen in any frame.", m.Planned),
+			Schema: inOrder{{"for", typ("string")}, {"against", typ("string")}, {"shown", enum("yes", "partly", "no")}}})
+		if err != nil || x.Shown != "no" {
+			return false, err
+		}
+	}
+	return true, nil
 }
 
 // brightness is how bright pictures are on average, from 0 to 100. A model asked whether shots fit together didn't

@@ -36,6 +36,7 @@ const rewordRules = `A video model made this shot, and the checks found mistakes
 - One cut can hold one or two clear actions. When it asks for more, keep the one that the story needs and drop the others.
 - What happens must stay the same: who is where at the end, who holds what, what is open, lit or broken. Never put another event in its place, and never leave out the event that a mistake is about.
 - When the model couldn't do a movement, make it easier to film: change the camera position so that the movement is simple to see, for example "from inside the room, the open door behind him" and "He walks in towards the camera", or begin after it and show the state that it leads to, with things in view that prove it.
+- When something stood on a table or the floor that doesn't belong there, name in the framing of that cut what does stand there as the only thing on the bare surface.
 - When the light was wrong, say in the framing of every cut what the only light source is and how dark the rest is.
 - Never write what must not be there, because the model draws what it reads. No feelings, no "slowly" twice, no camera words in the action.
 - Never change who the people are, their lines, or how the story goes.`

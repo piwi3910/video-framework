@@ -110,9 +110,10 @@ func (p *Pipeline) continuity(ctx context.Context, r queue.Run) (res queue.Resul
 		return
 	}
 	type entry struct {
-		take  domain.Take
-		shot  domain.Shot
-		scene domain.Scene
+		take   domain.Take
+		shot   domain.Shot
+		scene  domain.Scene
+		places []string
 	}
 	es := []entry{}
 	err = p.S.Do(ctx, func(t *store.T) error {
@@ -129,14 +130,18 @@ func (p *Pipeline) continuity(ctx context.Context, r queue.Run) (res queue.Resul
 			if err != nil {
 				return err
 			}
-			es = append(es, entry{k, s, c})
+			refs, err := refsOf(t, s)
+			if err != nil {
+				return err
+			}
+			es = append(es, entry{k, s, c, placesOf(refs)})
 		}
 		return nil
 	})
 	if err != nil {
 		return
 	}
-	pics := []still{}
+	pics, views := []still{}, []view{}
 	light := make([]float64, len(es)) // how bright each shot is
 	for n, e := range es {
 		if e.take.Media == nil {
@@ -162,6 +167,10 @@ func (p *Pipeline) continuity(ctx context.Context, r queue.Run) (res queue.Resul
 				x.framing = e.take.Spec.Cuts[i].Framing + ". " + e.take.Spec.Cuts[i].Action
 			}
 			pics = append(pics, x)
+			if b, err = p.framesBetween(ctx, *e.take.Media, mid, mid+0.2, 1, looseWidth); err != nil {
+				return res, err
+			}
+			views = append(views, view{still: x, big: b[0], places: e.places})
 		}
 	}
 	l.agent.Instructions = ""
@@ -213,6 +222,11 @@ func (p *Pipeline) continuity(ctx context.Context, r queue.Run) (res queue.Resul
 		}
 		r.Progress(float64(min(from+groupMost, len(es)))/float64(len(es)), "")
 	}
+	things, err := p.loose(ctx, l, views)
+	if err != nil {
+		return
+	}
+	out = append(out, things...)
 	for n := 1; n < len(es); n++ {
 		if d := light[n] - light[n-1]; d < lightJump && d > -lightJump {
 			continue
@@ -234,7 +248,7 @@ func (p *Pipeline) continuity(ctx context.Context, r queue.Run) (res queue.Resul
 			Problem: fmt.Sprintf("It is much %s than %q next to it: %.0f against %.0f of 100.", how, es[other].shot.Title, light[odd], light[other]),
 			Should:  fmt.Sprintf("As bright as %q, with the light that its own text names.", es[other].shot.Title)})
 	}
-	return queue.Result{Output: map[string]any{"breaks": out, "light": light}}, nil
+	return queue.Result{Output: map[string]any{"breaks": out, "light": light, "on_surfaces": noted(views)}}, nil
 }
 
 // lightJump is how much brighter one shot may be than the next, in percent. In our own film the shots that fit
