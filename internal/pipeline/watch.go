@@ -162,7 +162,7 @@ func (p *Pipeline) compare(ctx context.Context, r queue.Run, l loaded) (res Watc
 		out.Light = append(out.Light, brightness(fr))
 		got, err := chat[struct {
 			Misses []Miss `json:"misses"`
-		}](ctx, ll, adapter.ChatRequest{Images: fr, User: fmt.Sprintf("%s\n\nThe whole shot: %s\n\nThe plan of this piece:\npicture: %s\naction: %s\n\nSomebody who didn't know the plan saw this:\n%s", watchAsk, l.take.Spec.Action, c.Framing, c.Action, seen.Seen),
+		}](ctx, ll, adapter.ChatRequest{Images: fr, User: fmt.Sprintf("%s\n\nThe whole shot, only so that you know the story: %s\nThe rest of it happens in other pieces. Never list something from it that the plan of this piece doesn't say.\n\nThe plan of this piece:\npicture: %s\naction: %s\n\nSomebody who didn't know the plan saw this:\n%s", watchAsk, l.take.Spec.Action, c.Framing, c.Action, seen.Seen),
 			Schema: inOrder{{"misses", arr(inOrder{{"planned", s}, {"seen", s}, {"kind", enum("action", "light", "look")}, {"weight", enum("story", "small")}})}}})
 		if err != nil {
 			return res, err
@@ -198,7 +198,7 @@ func (p *Pipeline) facts(ctx context.Context, l loaded, fr []adapter.Blob, shot 
 			Fact     string `json:"fact"`
 			Opposite string `json:"opposite"`
 		} `json:"facts"`
-	}](ctx, l, adapter.ChatRequest{User: fmt.Sprintf("The plan of one piece of a film shot.\nThe whole shot: %s\nThis piece, picture: %s\nThis piece, action: %s\n\nWhat must be true in the last picture of this piece for the story to work? Write one to four facts about people and things, the most important first. Each fact is one short sentence about one property that a still picture can show: where a person or thing is, who holds it, whether it touches something, whether it is open, lit, broken, large or tiny, and its colour when the plan names it. Split what the plan says in one breath: \"the wand hovers above the tiny blue flame\" is three facts. For each one give the opposite, the picture that would tell another story. Leave out light in the room, faces, looks, small gestures, camera and framing.", shot, c.Framing, c.Action),
+	}](ctx, l, adapter.ChatRequest{User: fmt.Sprintf("The plan of one piece of a film shot.\nThe whole shot, only so that you know the story: %s\nThis piece, picture: %s\nThis piece, action: %s\n\nWhat must be true in the last picture of this piece for the story to work? Use only what the action of this piece says, because the rest of the shot happens in other pieces. Write one to four facts about people and things, the most important first. Each fact is one short sentence about one property that a still picture can show: where a person or thing is, who holds it, whether it touches something, whether it is open, lit, broken, large or tiny, and its colour when the plan names it. Split what the plan says in one breath: \"the wand hovers above the tiny blue flame\" is three facts. For each one give the opposite, the picture that would tell another story. Leave out light in the room, faces, looks, small gestures, camera and framing.", shot, c.Framing, c.Action),
 		Schema: inOrder{{"facts", arr(inOrder{{"fact", s}, {"opposite", s}})}}})
 	if err != nil || len(plan.Facts) == 0 {
 		return nil, err

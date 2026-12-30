@@ -46,3 +46,4 @@ Read: minimax-h3.com, buzzy.now, fal.ai and mage.space. They agree with the six 
 - The text encoder of H3 ran in float32: 283 s for nine reference pictures. In bf16 it takes 12 s.
 - Spark sparse attention is slower than dense attention on an R9700 with ROCm 10.1 and ComfyUI 0.50: 148 s a step at 20 % kept and 158 s at 30 %, against 131 s, for 114,000 tokens.
 - The R9700s drop their memory clock to 456 to 772 of 1258 MHz while they render. That isn't what holds them back: with compute mode and the memory held at its maximum, a dense step took 132 s instead of 131, and a sparse one (30 % kept) 150 instead of 158. They are at their 300 W limit.
+- Forecast Cache (threshold 0.2, at most 2 steps in a row, first 15 % and last 10 % always computed) is on for finals. The same take, seed and voice: 29:13 instead of 45:27 for 12.5 s, and 21:22 instead of about 33 min for 10.5 s, where a hand takes a wand and a door opens. Faces, fingers and lips are as good.
