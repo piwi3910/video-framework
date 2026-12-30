@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/piwi3910/video-framework/internal/adapter"
 	"github.com/piwi3910/video-framework/internal/backup"
@@ -728,7 +729,18 @@ func (p *Pipeline) review(ctx context.Context, r queue.Run) (res queue.Result, e
 		}
 		cl := l
 		cl.agent.Instructions = closeUpAsk
-		c, err := chat[closeUp](ctx, cl, adapter.ChatRequest{Images: []adapter.Blob{cut}, User: "Inspect this picture." + belongs(l.refs), CloseUp: true, Schema: obj(map[string]any{"seen": s, "correctly_formed": typ("boolean"), "problem": s})})
+		look := func(about string) (closeUp, error) {
+			return chat[closeUp](ctx, cl, adapter.ChatRequest{Images: []adapter.Blob{cut}, User: "Inspect this picture." + about, CloseUp: true, Schema: obj(map[string]any{"seen": s, "correctly_formed": typ("boolean"), "problem": s})})
+		}
+		c, err := look("")
+		// Told of the props from the start, it called an eye wrong because no wand was in the picture. So they only
+		// come up when something looks wrong without them, and may only clear it.
+		if about := belongs(l.refs); err == nil && !c.Correct && about != "" {
+			var again closeUp
+			if again, err = look(about); err == nil && again.Correct {
+				c = again
+			}
+		}
 		if err != nil {
 			return res, err
 		}
@@ -889,6 +901,7 @@ func (p *Pipeline) decide(ctx context.Context, r queue.Run) (res queue.Result, e
 	if n := len(l.take.Spec.Cuts); n > 0 {
 		m = plannedCuts(m, n-1)
 	}
+	m, murmur := soundSpeaks(m, l.take)
 	find := Judge(people, v, rl, m)
 	if l.take.Quality != domain.QualityFinal { // a quick take is for looking at, so nothing fails it
 		find = []domain.Finding{}
@@ -913,6 +926,12 @@ func (p *Pipeline) decide(ctx context.Context, r queue.Run) (res queue.Result, e
 		if err := t.SaveTake(k); err != nil {
 			return err
 		}
+		if murmur && !fails {
+			var busy domain.Conflict
+			if _, err := p.Resound(t, k.ID); err != nil && !errors.As(err, &busy) {
+				return err
+			}
+		}
 		s, err := t.Shot(k.ShotID)
 		if err != nil {
 			return err
@@ -923,6 +942,37 @@ func (p *Pipeline) decide(ctx context.Context, r queue.Run) (res queue.Result, e
 		}
 		return settle(t, s, k.ID)
 	}}, nil
+}
+
+// soundSpeaks finds words that only the sound step can have made: the lines of a take are recorded beforehand, so
+// when all of them are heard, whatever else is heard was mumbled by the sound model. New sound takes minutes, a new
+// picture takes half an hour.
+func soundSpeaks(m adapter.Measurement, k domain.Take) (adapter.Measurement, bool) {
+	heard, _ := m.Measured["heard"].(string)
+	if k.Sound == nil || heard == "" || len(k.Spec.Dialogue) > 0 && k.Voice == nil {
+		return m, false
+	}
+	script := ""
+	for _, d := range k.Spec.Dialogue {
+		script += " " + d.Line
+	}
+	if !strings.Contains(" "+onlyWords(heard)+" ", " "+onlyWords(script)+" ") && script != "" {
+		return m, false
+	}
+	found := false
+	m.Findings = slices.Clone(m.Findings)
+	for i, f := range m.Findings {
+		if f.Code == "F-WORDS" && f.Severity == domain.SeverityFail {
+			m.Findings[i].Severity, found = domain.SeverityWarn, true
+			m.Findings[i].Detail += " The other words came from the sound, not from the picture, so only the sound is made again."
+		}
+	}
+	return m, found
+}
+
+// onlyWords leaves lower-case words with one space between them.
+func onlyWords(s string) string {
+	return strings.Join(strings.FieldsFunc(strings.ToLower(strings.ReplaceAll(s, "'", "")), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }), " ")
 }
 
 // plannedCuts takes the cuts out of the findings that the shot asked for. A missing one only warns: a cut between

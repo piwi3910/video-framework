@@ -226,3 +226,24 @@ func TestCutsBecomeTimedShots(t *testing.T) {
 		t.Error("the shot itself was changed")
 	}
 }
+
+func TestSoundSpeaks(t *testing.T) {
+	f := &domain.AssetFile{}
+	line := domain.ShotSpec{Dialogue: []domain.DialogueLine{{Line: "It found me. Light it."}}}
+	for _, c := range []struct {
+		name, heard string
+		k           domain.Take
+		want        bool
+	}{
+		{"extra words", "It found me. Light it. Here I did.", domain.Take{Spec: line, Voice: f, Sound: f}, true},
+		{"a wrong line", "It found her. Light it.", domain.Take{Spec: line, Voice: f, Sound: f}, false},
+		{"no speaker", "Hm yes", domain.Take{Sound: f}, true},
+		{"the renderer spoke", "It found me. Light it. Here.", domain.Take{Spec: line, Sound: f}, false},
+		{"no own sound", "It found me. Light it. Here.", domain.Take{Spec: line, Voice: f}, false},
+	} {
+		m, got := soundSpeaks(adapter.Measurement{Measured: map[string]any{"heard": c.heard}, Findings: []domain.Finding{{Code: "F-WORDS", Severity: domain.SeverityFail}}}, c.k)
+		if got != c.want || (m.Findings[0].Severity == domain.SeverityWarn) != c.want {
+			t.Errorf("%s: %v %+v", c.name, got, m.Findings)
+		}
+	}
+}
