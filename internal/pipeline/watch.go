@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -208,19 +209,36 @@ func (p *Pipeline) facts(ctx context.Context, l loaded, fr []adapter.Blob, shot 
 	for i, f := range fs {
 		fmt.Fprintf(&q, "%d. A: %s B: %s\n", i+1, sentence(f.Fact), sentence(f.Opposite))
 	}
-	got, err := chat[struct {
-		Answers []struct {
-			Number int    `json:"number"`
-			Seen   string `json:"seen"`
-			Which  string `json:"which"`
-		} `json:"answers"`
-	}](ctx, l, adapter.ChatRequest{Images: last, User: "The last pictures of a piece of film, about half a second apart. For each number, describe that person or thing as it is in the last picture: its place, size and colour. Then say which sentence fits the last picture better: A, B, or \"unclear\" when it is outside the picture, too small or in between.\n" + q.String(),
-		Schema: inOrder{{"answers", arr(inOrder{{"number", typ("integer")}, {"seen", s}, {"which", enum("A", "B", "unclear")}})}}})
+	type answer struct {
+		Number int    `json:"number"`
+		Seen   string `json:"seen"`
+		Which  string `json:"which"`
+	}
+	ask := func() (map[int]answer, error) {
+		got, err := chat[struct {
+			Answers []answer `json:"answers"`
+		}](ctx, l, adapter.ChatRequest{Images: last, User: "The last pictures of a piece of film, about half a second apart. For each number, describe that person or thing as it is in the last picture: its place, size and colour. Then say which sentence fits the last picture better: A, B, or \"unclear\" when it is outside the picture, too small or in between.\n" + q.String(),
+			Schema: inOrder{{"answers", arr(inOrder{{"number", typ("integer")}, {"seen", s}, {"which", enum("A", "B", "unclear")}})}}})
+		m := map[int]answer{}
+		for _, a := range got.Answers {
+			m[a.Number] = a
+		}
+		return m, err
+	}
+	first, err := ask()
 	if err != nil {
 		return nil, err
 	}
-	for _, a := range got.Answers {
-		if a.Number < 1 || a.Number > len(fs) || a.Which != "B" {
+	if !slices.ContainsFunc(slices.Collect(maps.Values(first)), func(a answer) bool { return a.Which == "B" }) {
+		return nil, nil
+	}
+	second, err := ask() // one answer in four changed when the same take was asked about again
+	if err != nil {
+		return nil, err
+	}
+	for n := range len(fs) {
+		a := first[n+1]
+		if a.Which != "B" || second[n+1].Which != "B" {
 			continue
 		}
 		f := fs[a.Number-1]
