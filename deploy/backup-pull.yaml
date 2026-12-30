@@ -10,6 +10,15 @@ data:
     # The app has a certificate of its own on the home network. Every file is checked against its own sum.
     C = ssl._create_unverified_context()
     get = lambda p: urllib.request.urlopen(A + p, context=C, timeout=120)
+    # Files replaced since the last copy are gone, so the list has to be of now.
+    was = json.load(get("/api/backup"))["at"]
+    urllib.request.urlopen(urllib.request.Request(A + "/api/backup", method="POST", data=b""), context=C, timeout=120).close()
+    for _ in range(360):
+        time.sleep(5)
+        s = json.load(get("/api/backup"))
+        if not s["running"] and s["at"] != was: break
+    else: sys.exit("the studio didn't finish its own copy")
+    assert not s["error"], s["error"]
     os.makedirs(D + "/db", exist_ok=True)
     name = time.strftime(D + "/db/studio-%Y%m%d-%H%M%S.db", time.gmtime())
     with get("/api/backup/db") as r, open(name + ".part", "wb") as f:
@@ -17,7 +26,7 @@ data:
     db = sqlite3.connect(name + ".part")
     assert db.execute("PRAGMA integrity_check").fetchone()[0] == "ok", "the database copy is damaged"
     db.close(); os.replace(name + ".part", name)
-    new = bad = 0
+    new = bad = gone = 0
     files = json.load(get("/api/backup/files"))
     for x in files:
         to = os.path.normpath(os.path.join(D, x["path"]))
@@ -29,13 +38,14 @@ data:
             with get(x["url"]) as r, open(to + ".part", "wb") as f:
                 while b := r.read(1 << 20): h.update(b); f.write(b)
         except urllib.error.HTTPError as e:
+            if e.code == 404: gone += 1; continue  # deleted a moment ago
             print("skipped", x["path"], e); bad += 1; continue
         if h.hexdigest() != x["sha256"]:
             print("damaged", x["path"]); os.remove(to + ".part"); bad += 1; continue
         os.replace(to + ".part", to); new += 1
     old = sorted(os.listdir(D + "/db"))
     for o in old[:-14]: os.remove(D + "/db/" + o)
-    print(len(files), "files,", new, "new,", bad, "failed")
+    print(len(files), "files,", new, "new,", gone, "deleted meanwhile,", bad, "failed")
     sys.exit(bad > 0)
 ---
 apiVersion: batch/v1
