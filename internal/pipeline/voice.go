@@ -80,6 +80,15 @@ func (p *Pipeline) speech(ctx context.Context, r queue.Run) (res queue.Result, e
 	if err != nil {
 		return
 	}
+	var in struct {
+		Like string `json:"like"`
+	}
+	if err = json.Unmarshal(r.Job.Input, &in); err != nil {
+		return
+	}
+	if in.Like != "" {
+		return p.sameVoice(ctx, l, in.Like)
+	}
 	a, err := adapter.For(l.model)
 	if err != nil {
 		return res, queue.Permanent{Err: err}

@@ -59,6 +59,8 @@ type When struct {
 	Quality  string     `json:"quality"` // of the takes, final if empty
 	Takes    int        `json:"takes"`   // how many to make at once, to choose from; 1 if empty
 	after    []string   // jobs that have to end first
+	like     string     // the take that this one repeats
+	model    string     // the model that renders it, instead of the agent's
 }
 
 // Quick takes go first: somebody is waiting for them. Finals can run while nobody looks.
@@ -172,8 +174,17 @@ func (p *Pipeline) startTake(t *store.T, s domain.Shot, k domain.Take, w When) (
 		if err != nil {
 			return ""
 		}
+		in := map[string]any{}
+		if w.like != "" {
+			switch typ {
+			case "voice":
+				in["like"] = w.like
+			case "render":
+				in["use_model"] = w.model
+			}
+		}
 		var j domain.Job
-		j, err = t.Enqueue(store.NewJob{ProjectID: proj.ID, ShotID: s.ID, TakeID: k.ID, Type: typ, Agent: agent, Title: fmt.Sprintf("%s: %s, take %d", title, s.Title, k.Number), Priority: w.Priority, RunAfter: w.RunAfter, DependsOn: deps, Input: map[string]any{}})
+		j, err = t.Enqueue(store.NewJob{ProjectID: proj.ID, ShotID: s.ID, TakeID: k.ID, Type: typ, Agent: agent, Title: fmt.Sprintf("%s: %s, take %d", title, s.Title, k.Number), Priority: w.Priority, RunAfter: w.RunAfter, DependsOn: deps, Input: in})
 		out = append(out, j)
 		return j.ID
 	}

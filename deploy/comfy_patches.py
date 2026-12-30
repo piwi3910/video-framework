@@ -47,6 +47,21 @@ def pictures(s: str) -> str:
     return s.replace(at, at + "        self.proj._conv_forward = lambda x, w, b, *a, **k: F.linear(x.flatten(1), w.flatten(1), b)  # studio\n", 1)
 
 
+TE = "(torch.bfloat16 if __import__('os').environ.get('STUDIO_TEXT') == 'bf16' else torch.float32)"
+
+
+def reader(s: str) -> str:
+    # The language model that reads the prompt computes in the format of its input, and that was always float32. With
+    # nine pictures it takes minutes.
+    at = "outputs = self.transformer(None, attention_mask_model, embeds=embeds, "
+    return s.replace(at, at.replace("embeds=embeds,", f"embeds=embeds.to({TE}),"), 1).replace("import torch\n", "import torch  # studio\n", 1)
+
+
+def eyes(s: str) -> str:
+    at = "self.visual(image.to(device, dtype=torch.float32), grid)"
+    return s.replace(at, at.replace("torch.float32", TE) + "  # studio", 1)
+
+
 def upscaler(s: str) -> str:
     at = "_CL = torch.channels_last_3d\n"
     if at not in s or "F.conv3d(" not in s:
@@ -58,3 +73,5 @@ if __name__ == "__main__":
     root = Path(sys.argv[1])
     patch(root / "comfy/text_encoders/qwen35.py", pictures)
     patch(root / "comfy/ldm/seedvr/vae.py", upscaler)
+    patch(root / "comfy/sd1_clip.py", reader)
+    patch(root / "comfy/text_encoders/qwen3vl.py", eyes)

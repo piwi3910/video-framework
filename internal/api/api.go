@@ -295,6 +295,16 @@ func New(s *store.Store, q *queue.Queue, p *pipeline.Pipeline, web fs.FS) http.H
 		}
 		return p.RunShot(t, id(r), w)
 	})
+	handle(a, "POST /api/shots/{id}/like", made, func(t *store.T, r R) ([]domain.Job, error) {
+		var in struct {
+			TakeID  string `json:"take_id"`
+			ModelID string `json:"model_id"`
+		}
+		if err := body(r, &in); err != nil {
+			return nil, err
+		}
+		return p.Like(t, id(r), in.TakeID, in.ModelID)
+	})
 	handle(a, "GET /api/shots/{id}/takes", ok, func(t *store.T, r R) ([]domain.Take, error) { return t.Takes(id(r)) })
 	handle(a, "POST /api/takes/{id}/approve", ok, func(t *store.T, r R) (domain.Shot, error) { return p.Approve(t, id(r)) })
 	handle(a, "POST /api/takes/{id}/sound", made, func(t *store.T, r R) (domain.Job, error) { return p.NewSound(t, id(r)) })

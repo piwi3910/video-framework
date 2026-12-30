@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -228,7 +229,7 @@ func (t *T) Claim() (*domain.Job, error) {
 	if err := t.one(`SELECT COUNT(*) FROM jobs WHERE status='running' AND pool_id IS NULL`, nil, &code); err != nil {
 		return nil, err
 	}
-	type key struct{ project, role string }
+	type key struct{ project, role, model string }
 	cache := map[key]*domain.Model{}
 	var best *domain.Job
 	var model *domain.Model
@@ -244,12 +245,21 @@ func (t *T) Claim() (*domain.Job, error) {
 			}
 			continue
 		}
-		k := key{j.ProjectID, *j.Agent}
+		var want struct {
+			Model string `json:"use_model"`
+		}
+		if err := json.Unmarshal(j.Input, &want); err != nil {
+			return nil, err
+		}
+		k := key{j.ProjectID, *j.Agent, want.Model}
 		m, ok := cache[k]
 		if !ok {
 			a, err := t.AgentFor(k.project, k.role)
 			if err != nil {
 				return nil, err
+			}
+			if k.model != "" { // a trial of another model
+				a.ModelID = &k.model
 			}
 			if a.ModelID != nil {
 				x, err := t.Model(*a.ModelID)
