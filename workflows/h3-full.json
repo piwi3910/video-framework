@@ -1,5 +1,6 @@
 {
   "kind": "video",
+  "minor_refs": 0.25,
   "save": "16",
   "set": {
     "prompt": [

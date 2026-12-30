@@ -839,18 +839,43 @@ func (p *Pipeline) rules(ctx context.Context, r queue.Run) (res queue.Result, er
 	if err != nil {
 		return
 	}
-	got := map[int]bool{}
-	for _, c := range a.Checks {
-		if c.Rule < 1 || c.Rule > len(out.Rules) || got[c.Rule] {
-			return res, fmt.Errorf("the answer names rule %d twice or outside the list", c.Rule)
-		}
-		got[c.Rule] = true
+	if out.Checks = tidy(a.Checks, len(out.Rules)); out.Checks == nil {
+		return res, fmt.Errorf("the answer covers too few of the %d rules", len(out.Rules))
 	}
-	if len(got) != len(out.Rules) {
-		return res, fmt.Errorf("the answer covers %d of %d rules", len(got), len(out.Rules))
-	}
-	out.Checks = a.Checks
 	return queue.Result{Output: out}, nil
+}
+
+// tidy makes sense of answers that count from 0, name a rule twice or skip one. It gives up when more than half is missing.
+func tidy(checks []RuleCheck, rules int) []RuleCheck {
+	shift := 0
+	if slices.ContainsFunc(checks, func(c RuleCheck) bool { return c.Rule == 0 }) && !slices.ContainsFunc(checks, func(c RuleCheck) bool { return c.Rule == rules }) {
+		shift = 1
+	}
+	out := []RuleCheck{}
+	at := map[int]int{}
+	for _, c := range checks {
+		c.Rule += shift
+		if c.Rule < 1 || c.Rule > rules {
+			continue
+		}
+		if i, ok := at[c.Rule]; ok {
+			if out[i].Answer != c.Answer {
+				out[i].Answer = "cannot_tell"
+			}
+			continue
+		}
+		at[c.Rule] = len(out)
+		out = append(out, c)
+	}
+	if 2*len(out) < rules {
+		return nil
+	}
+	for r := 1; r <= rules; r++ {
+		if _, ok := at[r]; !ok {
+			out = append(out, RuleCheck{Rule: r, Seen: "No answer.", Answer: "cannot_tell"})
+		}
+	}
+	return out
 }
 
 // agesAsk keeps real skin from failing an age: wrinkles, freckles and a grey hair in candlelight made the checker

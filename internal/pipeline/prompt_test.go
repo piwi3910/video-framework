@@ -261,3 +261,17 @@ func TestAgeOnlyWarnsWhenOlder(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+func TestTidyRuleAnswers(t *testing.T) {
+	zero := tidy([]RuleCheck{{0, "a", "yes"}, {1, "b", "no"}, {2, "c", "yes"}}, 3)
+	if len(zero) != 3 || zero[1].Rule != 2 || zero[1].Answer != "no" {
+		t.Errorf("counted from 0: %+v", zero)
+	}
+	odd := tidy([]RuleCheck{{0, "?", "no"}, {1, "a", "yes"}, {1, "a", "no"}, {3, "c", "yes"}}, 3)
+	if len(odd) != 3 || odd[0].Answer != "cannot_tell" || odd[1].Rule != 3 || odd[2].Rule != 2 || odd[2].Answer != "cannot_tell" {
+		t.Errorf("twice and missing: %+v", odd)
+	}
+	if tidy([]RuleCheck{{1, "a", "yes"}}, 3) != nil {
+		t.Error("one answer for three rules was accepted")
+	}
+}

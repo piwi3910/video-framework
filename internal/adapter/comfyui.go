@@ -46,6 +46,7 @@ type via struct {
 }
 
 type workflow struct {
+	Minor float64                `json:"minor_refs"` // how large references other than faces are sent, as a part of the frame
 	Kind  string                 `json:"kind"`
 	Graph map[string]node        `json:"graph"`
 	Set   map[string][]string    `json:"set"` // value name -> "node.input" places
@@ -266,7 +267,7 @@ func (c ComfyUI) Media(ctx context.Context, m domain.Model, r MediaRequest, resu
 		names := map[string][]string{}
 		for list, l := range map[string][]Blob{"images": r.Images, "audio": r.Audio, "videos": r.Videos} {
 			for _, b := range l {
-				if part := optFloat(m, "minor_refs", 1); list == "images" && b.Minor && part > 0 && part < 1 {
+				if part := optFloat(m, "minor_refs", w.Minor); list == "images" && b.Minor && part > 0 && part < 1 {
 					var err error
 					if b, err = shrink(ctx, b, part*float64(r.Width*r.Height)); err != nil {
 						return Blob{}, err
