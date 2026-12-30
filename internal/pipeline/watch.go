@@ -183,7 +183,7 @@ func (p *Pipeline) lookAgain(ctx context.Context, l loaded, fr []adapter.Blob, m
 		For     string `json:"for"`
 		Against string `json:"against"`
 		Shown   string `json:"shown"`
-	}](ctx, l, adapter.ChatRequest{Images: fr, User: fmt.Sprintf("Frames of one piece of film, in order. The plan: %q. First say what in the frames fits it, then what speaks against it. Then answer: would a viewer understand that this is shown?", m.Planned),
+	}](ctx, l, adapter.ChatRequest{Images: fr, User: fmt.Sprintf("Frames of one piece of film, in order. The plan: %q. First say what in the frames fits it, then what speaks against it. Then answer: would a viewer understand that this is shown? What counts is the result: a door that ends up open was opened, also when nobody touches its bolt. Looking at something outside the frame is shown when the eyes move there. Answer no only when neither the action nor its result can be seen.", m.Planned),
 		Schema: inOrder{{"for", typ("string")}, {"against", typ("string")}, {"shown", enum("yes", "partly", "no")}}})
 	return x.Shown == "no", err
 }

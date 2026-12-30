@@ -186,7 +186,7 @@ func TestWithoutACheckerNothingIsMeasured(t *testing.T) {
 	// One project can still have its own checker.
 	m := do[[]domain.Model](e, "GET", "/models", nil, 200)[0]
 	do[any](e, "PUT", "/projects/"+s.project.ID+"/agents/checker", M{"model_id": m.ID, "instructions": nil}, 200)
-	if jobs := do[[]domain.Job](e, "POST", "/shots/"+s.shot.ID+"/run", M{}, 201); len(jobs) != 6 {
+	if jobs := do[[]domain.Job](e, "POST", "/shots/"+s.shot.ID+"/run", M{}, 201); len(jobs) != 7 {
 		t.Fatalf("got %d jobs", len(jobs))
 	}
 }

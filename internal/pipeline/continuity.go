@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 
@@ -254,19 +255,29 @@ func (p *Pipeline) wrongLight(ctx context.Context, l loaded, pics []still, n int
 		}
 	}
 	a, err := chat[struct {
-		A   string `json:"light_in_a"`
-		B   string `json:"light_in_b"`
-		Odd string `json:"wrong"`
-	}](ctx, l, adapter.ChatRequest{Images: images, User: "Two shots that follow each other in a film. A measurement says that one is much brighter than the other." + q.String() +
-		"\nSay what lights each shot in its pictures, and what its text says should light it. Then say which shot has another light than its own text asks for: A, B, or neither when the text explains the difference, for example because a flame goes out or somebody goes outside.",
-		Schema: inOrder{{"light_in_a", typ("string")}, {"light_in_b", typ("string")}, {"wrong", enum("A", "B", "neither")}}})
-	switch a.Odd {
-	case "A":
-		return n - 1, err
-	case "B":
-		return n, err
+		A     string `json:"light_in_a"`
+		AText string `json:"text_of_a"`
+		AFits bool   `json:"a_fits_its_text"`
+		B     string `json:"light_in_b"`
+		BText string `json:"text_of_b"`
+		BFits bool   `json:"b_fits_its_text"`
+	}](ctx, l, adapter.ChatRequest{Images: images, User: "Two shots that follow each other in a film." + q.String() +
+		"\nJudge each shot by itself. light_in: what lights the faces and walls in its pictures, how far into the room one can see, and whether it looks like day or night. text_of: what its text says should light it. fits: false when the faces or walls are lit evenly by something else than what the text names as the main light, for example a room as clear as by day around one candle.",
+		Schema: inOrder{{"light_in_a", typ("string")}, {"text_of_a", typ("string")}, {"a_fits_its_text", typ("boolean")}, {"light_in_b", typ("string")}, {"text_of_b", typ("string")}, {"b_fits_its_text", typ("boolean")}}})
+	if err != nil || a.AFits && a.BFits {
+		return -1, err
 	}
-	return -1, err
+	if a.AFits != a.BFits {
+		if a.BFits {
+			return n - 1, nil
+		}
+		return n, nil
+	}
+	mid := slices.Sorted(slices.Values(light))[len(light)/2] // neither fits: the one that is further from the rest
+	if math.Abs(light[n-1]-mid) > math.Abs(light[n]-mid) {
+		return n - 1, nil
+	}
+	return n, nil
 }
 
 var sideAsk = map[string]string{
