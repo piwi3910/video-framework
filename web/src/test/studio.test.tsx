@@ -67,3 +67,19 @@ test('the queue shows a card that is out of use, and the last backup', async () 
   await user.click(screen.getByRole('button', { name: 'Use it again' }));
   await waitFor(() => expect(mock.sent('PATCH')).toMatchObject([{ path: '/api/pools/pool1', body: { problem: '' } }]));
 });
+
+test('finishing an episode says what was repaired and what is still wrong', async () => {
+  const mock = installMockApi();
+  const now = new Date().toISOString();
+  const note = { shot_id: 's1', shot: 'The scar', at: now };
+  mock.db.finish = { finish: { episode_id: 'e1', status: 'done', step: 'Done, with 1 things that need your eyes', replace_approved: false, export_id: 'x1', started_at: now, updated_at: now,
+    fixed: [{ ...note, found: 'It is much brighter than the next shot.', did: 'It was reworded' }], open: [{ ...note, found: 'The flame stays yellow.', did: 'Every try is used up' }] } };
+  renderApp('/projects/p1/episodes/e1');
+  const user = userEvent.setup();
+  expect(await screen.findByText('The flame stays yellow.')).toBeTruthy();
+  expect(screen.getByText('It is much brighter than the next shot.')).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: 'Check and finish again' }));
+  await user.click(screen.getByRole('checkbox', { name: /Also make shots again/ }));
+  await user.click(screen.getByRole('button', { name: 'Finish episode' }));
+  await waitFor(() => expect(mock.sent('POST')).toMatchObject([{ path: '/api/episodes/e1/finish', body: { replace_approved: true } }]));
+});

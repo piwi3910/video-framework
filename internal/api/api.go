@@ -299,6 +299,29 @@ func New(s *store.Store, q *queue.Queue, p *pipeline.Pipeline, web fs.FS) http.H
 	handle(a, "POST /api/takes/{id}/approve", ok, func(t *store.T, r R) (domain.Shot, error) { return p.Approve(t, id(r)) })
 	handle(a, "POST /api/takes/{id}/sound", made, func(t *store.T, r R) (domain.Job, error) { return p.NewSound(t, id(r)) })
 	handle(a, "POST /api/takes/{id}/watch", made, func(t *store.T, r R) (domain.Job, error) { return p.CheckAgain(t, id(r)) })
+	handle(a, "GET /api/episodes/{id}/finish", ok, func(t *store.T, r R) (x struct {
+		Finish *domain.Finish `json:"finish"`
+	}, err error) {
+		if _, err = t.Episode(id(r)); err != nil {
+			return
+		}
+		var f domain.Finish
+		found, err := t.Finish(id(r), &f)
+		if found {
+			x.Finish = &f
+		}
+		return x, err
+	})
+	handle(a, "POST /api/episodes/{id}/finish", made, func(t *store.T, r R) (domain.Finish, error) {
+		var in struct {
+			Replace bool `json:"replace_approved"`
+		}
+		if err := body(r, &in); err != nil {
+			return domain.Finish{}, err
+		}
+		return p.Finish(t, id(r), in.Replace)
+	})
+	handle(a, "POST /api/episodes/{id}/finish/stop", ok, func(t *store.T, r R) (domain.Finish, error) { return p.StopFinish(t, id(r)) })
 	handle(a, "POST /api/episodes/{id}/continuity", made, func(t *store.T, r R) (domain.Job, error) {
 		var in struct {
 			Takes []string `json:"takes"`

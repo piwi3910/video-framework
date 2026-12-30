@@ -43,7 +43,7 @@ func New(s *store.Store, q *queue.Queue) *Pipeline {
 	p := &Pipeline{S: s, Q: q}
 	q.Handlers = map[string]queue.Handler{
 		"write": p.write, "plan": p.plan, "reference": p.reference, "voice_sample": p.voiceSample, "posting": p.posting, "prompt": p.prompt, "render": p.render,
-		"review": p.review, "watch": p.watch, "continuity": p.continuity, "rules": p.rules, "check": p.check, "decide": p.decide, "repair": p.repair,
+		"review": p.review, "watch": p.watch, "continuity": p.continuity, "reword": p.reword, "film_check": p.filmCheck, "rules": p.rules, "check": p.check, "decide": p.decide, "repair": p.repair,
 		"chat": p.chat, "voice": p.speech, "sound": p.sound, "resound": p.sound, "upscale": p.upscale,
 	}
 	q.Handlers["export"] = p.export
@@ -1081,6 +1081,24 @@ func (p *Pipeline) repair(ctx context.Context, r queue.Run) (res queue.Result, e
 	}
 	k := l.take
 	fix := Fix{Field: "seed", Why: "The wording is clear, and this take missed it."}
+	if missed := planned(k.Findings); r.Job.Agent != nil && len(missed) > 0 { // the words are what can be changed about that
+		spec, why, err := askReword(ctx, l, k.Spec, missed)
+		if err != nil {
+			return res, err
+		}
+		text := "Changed the words: " + why
+		if store.SameSpec(spec, k.Spec) {
+			text = "New seed, same wording. " + why
+		}
+		return queue.Result{Output: map[string]any{"why": why, "after": spec}, Apply: func(t *store.T) error {
+			s, err := t.Shot(k.ShotID)
+			if err != nil {
+				return err
+			}
+			_, err = p.startTake(t, s, domain.Take{ShotID: s.ID, Round: in.Round, Seed: seed(), Change: text, Spec: spec, Quality: k.Quality}, When{Priority: r.Job.Priority})
+			return err
+		}}, nil
+	}
 	if r.Job.Agent != nil {
 		if fix, err = p.askForFix(ctx, l); err != nil {
 			return
@@ -1099,6 +1117,16 @@ func (p *Pipeline) repair(ctx context.Context, r queue.Run) (res queue.Result, e
 		_, err = p.startTake(t, s, domain.Take{ShotID: s.ID, Round: in.Round, Seed: sd, Change: fix.String(), Spec: spec, Quality: k.Quality}, When{Priority: r.Job.Priority})
 		return err
 	}}, nil
+}
+
+// planned picks the findings that say that the take doesn't show its plan.
+func planned(fs []domain.Finding) (out []string) {
+	for _, f := range fs {
+		if f.Severity == domain.SeverityFail && strings.HasPrefix(f.Code, "W-") {
+			out = append(out, f.Detail)
+		}
+	}
+	return
 }
 
 func (p *Pipeline) askForFix(ctx context.Context, l loaded) (Fix, error) {

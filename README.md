@@ -20,7 +20,7 @@ There is no login. The server listens on 127.0.0.1 only; put your own access con
 2. Look at the drafts in the library. **Make sheet** adds the missing views, **Make voice** another voice. Approve what you like.
 3. **Write shots** in each scene. A shot is one clip with several cuts. Change them by hand, pick a camera move, or tell an agent in the panel on the right what you want.
 4. **Run episode** as storyboard, then as draft, and at last as final. Ask for several takes when you want a choice. Approve one take of every shot.
-5. **Compose** music, **Export** the episode, and make its **Posting kit**: titles, texts, hashtags and covers.
+5. Or press **Finish episode** and let the studio do the rest: it makes and checks every shot, compares them with each other, repairs what is wrong, and checks the finished film. By hand: **Compose** music, **Export** the episode, and make its **Posting kit**: titles, texts, hashtags and covers.
 
 ## Use real models
 

@@ -14,6 +14,7 @@ import { DeleteMenu } from '../ui/delete';
 import { FormDialog } from '../ui/overlay';
 import { NOW, RunDialog, ScheduleFields, toRunOptions } from '../ui/schedule';
 import { ExportSection } from './Exports';
+import { FinishSection } from './Finish';
 import { MusicSection } from './Music';
 import { PostingSection } from './Posting';
 import { EpisodeDialog } from './Project';
@@ -188,7 +189,7 @@ export default function Episode() {
           : (
             <>
               {episode.synopsis && <p className="st-text">{episode.synopsis}</p>}
-              {scenes.data && scenes.data.length > 0 && <><ExportSection episodeId={episodeId} /><MusicSection episodeId={episodeId} /></>}
+              {scenes.data && scenes.data.length > 0 && <><FinishSection projectId={projectId} episodeId={episodeId} /><ExportSection episodeId={episodeId} /><MusicSection episodeId={episodeId} /></>}
               <Load query={scenes}>
                 {(list) => list.length === 0
                   ? <EmptyState icon="clapperboard" title="No scenes yet" description="Give the writer an idea, or add scenes yourself." action={<span className="st-inline"><Button icon="sparkles" onClick={() => setDialog('plan')}>Plan from an idea</Button><Button variant="secondary" icon="plus" onClick={() => setDialog('scene')}>Add scene</Button></span>} />

@@ -45,7 +45,9 @@ func start(t *testing.T, root string) *env {
 	srv := httptest.NewServer(New(s, q, p, fstest.MapFS{"index.html": {Data: []byte("<title>gui</title>")}}))
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	go func() { q.Start(ctx); close(done) }()
+	watching := make(chan struct{})
+	go func() { p.Supervise(ctx, 50*time.Millisecond); close(watching) }()
+	go func() { q.Start(ctx); <-watching; close(done) }()
 	e := &env{t: t, s: s, url: srv.URL, root: root}
 	stopped := false
 	e.stop = func() {

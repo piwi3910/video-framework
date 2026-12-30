@@ -228,6 +228,9 @@ func (t *T) DeleteEpisode(id string) error {
 	if err := t.dropPosting(e); err != nil {
 		return err
 	}
+	if err := t.dropFinish(e); err != nil {
+		return err
+	}
 	files := []string{}
 	for _, x := range xs {
 		if x.Status == domain.ExportWorking {

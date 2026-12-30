@@ -134,13 +134,13 @@ func TestSeveralTakesToChooseFrom(t *testing.T) {
 	seen := false
 	eventually(t, "all takes are made", func() bool {
 		done := 0
+		st := e.shot(s.shot.ID).Status // before the takes: another one can end between the two requests
 		ks := e.takes(s.shot.ID)
 		for _, k := range ks {
 			if k.Status == domain.TakePassed || k.Status == domain.TakeRejected {
 				done++
 			}
 		}
-		st := e.shot(s.shot.ID).Status
 		if done > 0 && done < 3 && st == domain.ShotWorking {
 			seen = true
 		}

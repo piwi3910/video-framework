@@ -160,6 +160,9 @@ export const api = {
 
   posting: (episodeId: T.ID) => get<T.PostingState>(`/episodes/${episodeId}/posting`),
   makePosting: (episodeId: T.ID, body: RunOptions = {}) => post<T.Job>(`/episodes/${episodeId}/posting`, body),
+  finish: (episodeId: T.ID) => get<T.FinishState>(`/episodes/${episodeId}/finish`),
+  startFinish: (episodeId: T.ID, replaceApproved: boolean) => post<T.Finish>(`/episodes/${episodeId}/finish`, { replace_approved: replaceApproved }),
+  stopFinish: (episodeId: T.ID) => post<T.Finish>(`/episodes/${episodeId}/finish/stop`),
   backup: () => get<T.Backup>('/backup'),
   backupNow: () => post<T.Backup>('/backup', {}),
   moves: () => get<T.Move[]>('/moves'),

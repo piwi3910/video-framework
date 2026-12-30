@@ -14,6 +14,7 @@ export const keys = {
   exports: (episodeId: ID) => ['exports', episodeId] as const,
   music: (episodeId: ID) => ['music', episodeId] as const,
   posting: (episodeId: ID) => ['posting', episodeId] as const,
+  finish: (episodeId: ID) => ['finish', episodeId] as const,
   backup: ['backup'] as const,
   moves: ['moves'] as const,
   scenes: (episodeId: ID) => ['episodes', episodeId, 'scenes'] as const,

@@ -95,3 +95,7 @@ export interface SetCode {
 export interface StagedActor { item_id: ID; mark: string; facing: string; height?: number; path?: string[] }
 /** camera names one of the set, or is empty with a custom_camera. motion guides the take with a clip instead of a still. */
 export interface Staging { camera: string; custom_camera?: SetCamera | null; actors: StagedActor[]; motion: boolean }
+
+export interface FinishNote { shot_id: ID; shot: string; found: string; did: string; at: Time }
+export interface Finish { episode_id: ID; status: 'working' | 'done' | 'stopped'; step: string; replace_approved: boolean; fixed: FinishNote[]; open: FinishNote[]; export_id: ID; started_at: Time; updated_at: Time }
+export interface FinishState { finish: Finish | null }

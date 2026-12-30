@@ -1,6 +1,6 @@
 // A small in-memory server for tests. It never reaches the shipped bundle.
 import type {
-  Agent, AgentOverride, AssetFile, Episode, Export, FileRole, ItemKind, ItemVersion, Job, LibraryItem, Message, Model, Music, Pool, Project, Scene, SetCode, Shot, Take, Backup, PostingState } from '../api/types';
+  Agent, AgentOverride, AssetFile, Episode, Export, FileRole, ItemKind, ItemVersion, Job, LibraryItem, Message, Model, Music, Pool, Project, Scene, SetCode, Shot, Take, Backup, FinishState, PostingState } from '../api/types';
 
 const T0 = '2026-12-29T10:00:00Z';
 const at = (minutes: number) => new Date(Date.parse(T0) + minutes * 60_000).toISOString();
@@ -123,6 +123,7 @@ export function createMockDb() {
     messages: [] as Message[],
     backup: { on: true, running: false, at: at(0), files: 147, bytes: 471859200, error: '' } as Backup,
     posting: { posting: null, job: null } as PostingState,
+    finish: { finish: null } as FinishState,
     paused: false,
   };
 }
@@ -253,6 +254,8 @@ export function handle(db: MockDb, method: string, url: string, body: any): Answ
     case 'POST backup': db.backup.running = true; return ok(db.backup, 202);
     case 'POST items/:id/generate': return ok(db.jobs[0], 201);
     case 'POST items/:id/sheet': return ok([db.jobs[0]], 201);
+    case 'GET episodes/:id/finish': return ok(db.finish);
+    case 'POST episodes/:id/finish': return ok(db.finish.finish, 201);
     case 'GET episodes/:id/posting': return ok(db.posting);
     case 'POST episodes/:id/posting': return ok(db.jobs[0], 201);
     case 'POST episodes/:id/plan': return ok(db.jobs[0], 201);

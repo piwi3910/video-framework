@@ -142,6 +142,25 @@ A shot's `staging` is in its `spec`: `{"camera", "custom_camera"?, "actors": [{"
 
 The Chat agent's model answers for all agents. Runs take a `quality`: `storyboard` is a still by the casting model, `draft` a small clip by the draft renderer, `final` the full render with all checks. Storyboards and drafts get priority 10. Only a final take can be approved.
 
+## Finishing an episode
+
+| Request | Body | Answer |
+|---|---|---|
+| POST `/episodes/{id}/finish` | `replace_approved`? | Finish. 409 while it works already, or when an agent has no model |
+| GET `/episodes/{id}/finish` | | `{finish}`, or null when it never started |
+| POST `/episodes/{id}/finish/stop` | | Finish. Jobs that run end, and nothing new starts |
+| POST `/takes/{id}/watch` | | Job. Compares a finished take with its text once more |
+| POST `/episodes/{id}/continuity` | `takes`? | Job. Compares shots with each other |
+
+A Finish has `status` (`working`, `done`, `stopped`), `step`, `fixed` (found and repaired) and `open` (still wrong after every try). The loop:
+
+1. Drafts. Each is compared with its text (`watch`): what happens is first described without the text, then compared, and a miss that the story needs gets a second look. A shot with a mistake is reworded and drafted again, at most 3 times. Then all shots are compared with each other (`continuity`): clothes, faces, things and rooms by the reviewer, brightness by measuring.
+2. Finals, with the same checks and all the others. At most 2 runs of 3 takes per shot. Good ones are approved. A shot that doesn't fit to its neighbours is made again once.
+3. Music, export, and the check of the finished file (`film_check`): words, whether they are heard where the lips say them, lines at least 8 dB above the rest, captions, size, length and peaks. Bad sound is made again, at most twice.
+4. The posting kit.
+
+Takes that the user approved are only replaced with `replace_approved`. `W-ACTION` and `W-LOOK` fail a final when the story needs what is missing. `W-LIGHT` only warns, because light is judged by comparing shots.
+
 ## Voices
 
 If the Voice agent has a model and every speaker has a voice sample, a `voice` job speaks the lines before the render. The lips follow that recording, and the take keeps its sound. The shot gets longer when the lines need it. A rule on the voice item that starts with `The sample says:` gives the words of the sample, which makes the copy closer.

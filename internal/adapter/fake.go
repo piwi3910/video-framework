@@ -115,6 +115,12 @@ func (f Fake) Chat(ctx context.Context, m domain.Model, r ChatRequest) (json.Raw
 	case domain.RoleSetBuilder:
 		return json.RawMessage(practiceSet), nil
 	case domain.RoleRepair:
+		if strings.Contains(r.User, "\nMistakes:\n") {
+			at := strings.LastIndex(r.User, "\naction: ")
+			old, _, _ := strings.Cut(r.User[at+9:], "\n")
+			out = map[string]any{"why": "It has to be seen clearly.", "changes": []any{map[string]any{"cut": 0, "field": "action", "value": old + ", in plain sight"}, map[string]any{"cut": 0, "field": "framing", "value": "Medium shot, in plain sight by one lamp"}}}
+			break
+		}
 		out = map[string]any{"field": "framing", "value": "Close-up at eye level, hands resting on the table", "why": "Keeps both hands still and in view."}
 	case domain.RoleChat:
 		if strings.Contains(r.User, "cover_frame") {
@@ -136,7 +142,7 @@ func (f Fake) Chat(ctx context.Context, m domain.Model, r ChatRequest) (json.Raw
 }
 
 // practiceWatch answers the script supervisor's questions. The option miss names something that a draft doesn't show
-// until the wording says "clearly", and the option odd_shot is a shot that doesn't fit to the others until then.
+// until the wording says "in plain sight", and the option odd_shot is a shot that doesn't fit to the others until then.
 func practiceWatch(m domain.Model, r ChatRequest) (any, bool) {
 	miss, _ := m.Options["miss"].(string)
 	odd, _ := m.Options["odd_shot"].(string)
@@ -145,7 +151,7 @@ func practiceWatch(m domain.Model, r ChatRequest) (any, bool) {
 		return map[string]any{"seen": "A woman looks up."}, true
 	case strings.Contains(r.User, "\nThe plan of this piece:\n"):
 		ms := []any{}
-		if miss != "" && strings.Contains(r.User, miss) && !strings.Contains(r.User, "clearly") {
+		if miss != "" && strings.Contains(r.User, miss) && !strings.Contains(r.User, "in plain sight") {
 			ms = append(ms, map[string]any{"planned": miss, "seen": "nothing of it", "kind": "action", "weight": "story"})
 		}
 		return map[string]any{"misses": ms}, true
@@ -154,7 +160,7 @@ func practiceWatch(m domain.Model, r ChatRequest) (any, bool) {
 	case strings.Contains(r.User, "script supervisor of a film"):
 		ps := []any{}
 		for i, l := range strings.Split(r.User[strings.Index(r.User, "\n\n"):], "\n")[2:] {
-			if odd != "" && strings.Contains(l, fmt.Sprintf("shot %q", odd)) && !strings.Contains(l, "clearly") {
+			if odd != "" && strings.Contains(l, fmt.Sprintf("shot %q", odd)) && !strings.Contains(l, "in plain sight") {
 				other := i // the picture before
 				if i == 0 {
 					other = 2

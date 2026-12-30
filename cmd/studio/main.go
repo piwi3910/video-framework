@@ -62,6 +62,7 @@ func run() error {
 
 	qdone, fail := make(chan error, 1), make(chan error, 1)
 	go func() { qdone <- q.Start(ctx) }()
+	go p.Supervise(ctx, 0)
 	go func() { fail <- srv.Serve(ln) }()
 	slog.Info("studio is up", "url", "http://"+ln.Addr().String(), "data", *data)
 	select {
