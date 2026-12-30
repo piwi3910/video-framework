@@ -182,7 +182,11 @@ func (p *Pipeline) compare(ctx context.Context, r queue.Run, l loaded) (res Watc
 			return res, err
 		}
 		out.Facts = append(out.Facts, known)
-		wrong, err := p.facts(ctx, ll, fr, known.Facts)
+		end, err := p.framesBetween(ctx, *l.take.Media, max(from, to-1.3), to, 3, reviewWidth) // a small flame needs the pixels
+		if err != nil {
+			return res, err
+		}
+		wrong, err := p.facts(ctx, ll, end, known.Facts)
 		if err != nil {
 			return res, err
 		}
@@ -190,6 +194,9 @@ func (p *Pipeline) compare(ctx context.Context, r queue.Run, l loaded) (res Watc
 			m.Cut = 0
 			if len(l.take.Spec.Cuts) > 0 {
 				m.Cut = i + 1
+			}
+			if glance.MatchString(m.Planned) {
+				m.Weight, m.Repeated = "small", false
 			}
 			if m.Weight == "story" && !m.Repeated { // a second, separate look at this one thing
 				m.Repeated, err = p.lookAgain(ctx, ll, fr, m)
@@ -316,6 +323,7 @@ func (p *Pipeline) facts(ctx context.Context, l loaded, fr []adapter.Blob, fs []
 // The model is told to leave these out and lists them anyway. No film is made again for them.
 var (
 	trivial = regexp.MustCompile(`(?i)\b((right|left|other) hand|(right|left) side|side of the frame|mouth|lips|gaze|looks?|looking|eyes?|faces|facing|heads?|chin|shoulders?|expression|points (at|to|toward|towards|away)|pointing|stands?|standing|sits?|sitting|light|lighting|candlelight)\b`)
+	glance  = regexp.MustCompile(`(?i)\b(heads?|eyes?|gaze|looks? (up|down|at|to|toward|towards|away|back)|glances?)\b`)
 	unseen  = regexp.MustCompile(`(?i)\b(not visible|no \w+( \w+){0,4} (is )?visible|isn't visible|out of (the )?(frame|picture)|outside the (frame|picture))\b`)
 )
 
