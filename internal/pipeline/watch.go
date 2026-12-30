@@ -11,6 +11,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -219,12 +220,27 @@ func (p *Pipeline) facts(ctx context.Context, l loaded, fr []adapter.Blob, shot 
 		return nil, err
 	}
 	for _, a := range got.Answers {
-		if a.Number >= 1 && a.Number <= len(fs) && a.Which == "B" {
-			out = append(out, Miss{Planned: "At the end: " + fs[a.Number-1].Fact, Seen: a.Seen, Kind: "action", Weight: "story", Repeated: true})
+		if a.Number < 1 || a.Number > len(fs) || a.Which != "B" {
+			continue
 		}
+		f := fs[a.Number-1]
+		m := Miss{Planned: "At the end: " + f.Fact, Seen: a.Seen, Kind: "action", Weight: "story", Repeated: true}
+		if len(a.Seen) < 5 { // it only names the letter
+			m.Seen = f.Opposite
+		}
+		if trivial.MatchString(f.Fact) || unseen.MatchString(a.Seen) {
+			m.Weight, m.Repeated = "small", false
+		}
+		out = append(out, m)
 	}
 	return
 }
+
+// The model is told to leave these out and lists them anyway. No film is made again for them.
+var (
+	trivial = regexp.MustCompile(`(?i)\b((right|left|other) hand|(right|left) side|side of the frame|mouth|lips|gaze|looks?|looking|eyes?|faces|facing|heads?|chin|shoulders?|expression|stands?|standing|sits?|sitting|light|lighting|candlelight)\b`)
+	unseen  = regexp.MustCompile(`(?i)\b(not visible|no \w+( \w+){0,4} (is )?visible|isn't visible|out of (the )?(frame|picture)|outside the (frame|picture))\b`)
+)
 
 // lookAgain asks one question about one claim, and wants to hear what speaks for the take first.
 func (p *Pipeline) lookAgain(ctx context.Context, l loaded, fr []adapter.Blob, m Miss) (bool, error) {

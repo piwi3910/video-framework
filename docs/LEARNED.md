@@ -42,3 +42,6 @@ Read: minimax-h3.com, buzzy.now, fal.ai and mage.space. They agree with the six 
 - Mistakes in the words show in a draft after minutes. Look for them there, not in a final after an hour.
 - An agent that may change the words to get past a check will change the story. Ours turned "he walks in past her" into "she shields her eyes", and the take passed against the new text. New words are now compared with the author's, and thrown away when something no longer happens.
 - Enlarged stills show faults that nobody sees in the film. A take that takes most of an hour is only refused for what a viewer would notice, and refused takes get a second look before another one is made.
+- Asked whether "the wand hovers above the tiny blue flame", a model sees a wand and a flame and says yes. Split into facts, each with its opposite, it says that the flame is large and that the wand touches it.
+- The text encoder of H3 ran in float32: 283 s for nine reference pictures. In bf16 it takes 12 s.
+- Spark sparse attention is slower than dense attention on an R9700 with ROCm 10.1 and ComfyUI 0.50: 148 s a step at 20 % kept and 158 s at 30 %, against 131 s, for 114,000 tokens.

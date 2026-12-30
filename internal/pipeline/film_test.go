@@ -36,3 +36,23 @@ func TestTheFilmIsMeasured(t *testing.T) {
 		t.Errorf("late by %f", d)
 	}
 }
+
+func TestTrivialFacts(t *testing.T) {
+	for fact, want := range map[string]bool{
+		"The wand tip hovers a hair's width above the flame without touching it.": false,
+		"The flame is a tiny blue point.":                                         false,
+		"Wren holds the wand in her hand.":                                        false,
+		"Soren has stepped into the room.":                                        false,
+		"Wren holds the wand in her right hand.":                                  true,
+		"Soren is on the right side of the frame.":                                true,
+		"Wren's mouth is open, mid-word.":                                         true,
+		"Both face the window, their heads turned away from the table.":           true,
+	} {
+		if trivial.MatchString(fact) != want {
+			t.Errorf("%q", fact)
+		}
+	}
+	if !unseen.MatchString("In the last picture, there is no candle or candle flame visible.") || unseen.MatchString("The flame is large.") {
+		t.Error("unseen")
+	}
+}
