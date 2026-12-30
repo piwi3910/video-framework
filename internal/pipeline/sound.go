@@ -22,8 +22,9 @@ import (
 // How loud the sounds of a shot are, in a take. The export levels whole shots.
 const (
 	roomLUFS     = -26.0
-	roomRaise    = 18.0 // dB at most: more would only bring up noise
-	hushBefore   = 0.12 // seconds around the lines without other sound: the model mumbles along with moving lips
+	underLUFS    = -36.0 // under spoken lines, which have about -20
+	roomRaise    = 18.0  // dB at most: more would only bring up noise
+	hushBefore   = 0.12  // seconds around the lines without other sound: the model mumbles along with moving lips
 	hushAfter    = 0.25
 	upscaleShare = 0.3
 )
@@ -198,7 +199,11 @@ func (p *Pipeline) sound(ctx context.Context, r queue.Run) (res queue.Result, er
 	}
 	gain := 0.0
 	if i, err := strconv.ParseFloat(m.I, 64); err == nil && !math.IsInf(i, 0) && !math.IsNaN(i) {
-		gain = min(roomLUFS-i, roomRaise)
+		want := roomLUFS
+		if l.take.Voice != nil {
+			want = underLUFS
+		}
+		gain = min(want-i, roomRaise)
 	}
 	args := []string{"-v", "error", "-nostdin", "-y", "-protocol_whitelist", "file", "-i", "file:" + room}
 	filter := fmt.Sprintf("[0:a:0]volume=%.2fdB", gain)

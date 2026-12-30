@@ -28,6 +28,7 @@ const (
 	exportFPS    = 24
 	exportRate   = 48000
 	loudTarget   = "I=-16:TP=-1.5:LRA=20" // the wide range lets loudnorm use one steady gain where the peaks allow it
+	lineLUFS     = -16.0                  // the spoken lines of a shot
 	quietLUFS    = -40.0                  // below this a clip is room tone at most, and raising it only raises noise
 	joinFadeS    = 0.02
 	roomShotLUFS = -26.0 // a shot without lines: 10 dB under the speech
@@ -137,6 +138,7 @@ func (p *Pipeline) export(ctx context.Context, r queue.Run) (res queue.Result, e
 	var ep domain.Episode
 	var proj domain.Project
 	var media []domain.AssetFile
+	var voices []*domain.AssetFile // the recorded lines alone, for shots that have them
 	var track *domain.AssetFile
 	talks := []bool{} // which shots have lines
 	said, quiet := [][]phrase{}, []map[string]string{}
@@ -160,6 +162,7 @@ func (p *Pipeline) export(ctx context.Context, r queue.Run) (res queue.Result, e
 				return err
 			}
 			media = append(media, *cmp.Or(k.Upscaled, k.Media))
+			voices = append(voices, k.Voice)
 			talks = append(talks, len(k.Spec.Dialogue) > 0)
 			if !x.Captions {
 				continue
@@ -238,6 +241,14 @@ func (p *Pipeline) export(ctx context.Context, r queue.Run) (res queue.Result, e
 			gain, note["lufs"] = m.filter(), m.I
 			if !talks[i] && slices.Contains(talks, true) {
 				gain = m.background()
+			}
+			if talks[i] && voices[i] != nil {
+				v, err := clip{path: p.S.Abs(*voices[i])}.measure(ctx, func(float64) {})
+				if err != nil {
+					return res, fmt.Errorf("measure the lines of %q: %w", s.Title, err)
+				}
+				note["lufs_lines"] = v.I
+				gain = cmp.Or(v.lines(), gain)
 			}
 			note["evened"] = gain != ""
 		}
@@ -424,6 +435,16 @@ func (m loudness) background() string {
 	return fmt.Sprintf(",volume=%.2fdB", min(roomShotLUFS-i, roomRaise))
 }
 
+// lines is the gain of a shot by its lines alone. Measured with everything in it, a short line in a long shot
+// counted for little, and the wind came up with it until it was nearly as loud as the voice.
+func (m loudness) lines() string {
+	i, err := strconv.ParseFloat(m.I, 64)
+	if err != nil || math.IsInf(i, 0) || math.IsNaN(i) || i < quietLUFS {
+		return ""
+	}
+	return fmt.Sprintf(",volume=%.2fdB,alimiter=limit=0.8:level=0", min(lineLUFS-i, roomRaise))
+}
+
 func (c clip) measure(ctx context.Context, progress func(float64)) (m loudness, err error) {
 	out, err := ffmpeg(ctx, progress, "-v", "info", "-protocol_whitelist", "file", "-i", "file:"+c.path,
 		"-filter_complex", steadySound+",loudnorm="+loudTarget+":print_format=json[a]", "-map", "[a]", "-f", "null", "-")
@@ -438,7 +459,8 @@ func (c clip) measure(ctx context.Context, progress func(float64)) (m loudness, 
 	return
 }
 
-// Perfectly clean pictures look made. The grain is the last step of the picture, under the captions.
+// Perfectly clean pictures look made. The grain is the last step of the picture, under the captions. Without the cap
+// on the bit rate it made one minute 400 MB, which phones and TikTok refuse.
 const filmGrain = "noise=c0s=5:c0f=t"
 
 // segment writes the clip with exactly the same format and an exact number of frames and samples,
@@ -461,7 +483,7 @@ func (c clip) segment(ctx context.Context, gain, out string, progress func(float
 		sound += fmt.Sprintf(",afade=t=in:d=%g,afade=t=out:st=%.6f:d=%g", joinFadeS, c.seconds()-joinFadeS, joinFadeS)
 	}
 	_, err := ffmpeg(ctx, progress, append(in, "-filter_complex", video+";"+sound+"[a]", "-map", "[v]", "-map", "[a]", "-map_metadata", "-1",
-		"-c:v", "libx264", "-preset", "medium", "-crf", "16", "-profile:v", "high", "-r", strconv.Itoa(exportFPS), "-c:a", "pcm_s16le", "file:"+out)...)
+		"-c:v", "libx264", "-preset", "medium", "-crf", "16", "-maxrate", "16M", "-bufsize", "32M", "-profile:v", "high", "-r", strconv.Itoa(exportFPS), "-c:a", "pcm_s16le", "file:"+out)...)
 	return err
 }
 
