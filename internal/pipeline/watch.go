@@ -165,12 +165,16 @@ func (p *Pipeline) compare(ctx context.Context, r queue.Run, l loaded) (res Watc
 		if err != nil {
 			return res, err
 		}
-		for _, m := range got.Misses {
+		wrong, err := p.facts(ctx, ll, fr, l.take.Spec.Action, c)
+		if err != nil {
+			return res, err
+		}
+		for _, m := range append(got.Misses, wrong...) {
 			m.Cut = 0
 			if len(l.take.Spec.Cuts) > 0 {
 				m.Cut = i + 1
 			}
-			if m.Weight == "story" { // a second, separate look at this one thing
+			if m.Weight == "story" && !m.Repeated { // a second, separate look at this one thing
 				m.Repeated, err = p.lookAgain(ctx, ll, fr, m)
 				if err != nil {
 					return res, err
@@ -181,6 +185,45 @@ func (p *Pipeline) compare(ctx context.Context, r queue.Run, l loaded) (res Watc
 		r.Progress(float64(i+1)/float64(len(cuts)), "")
 	}
 	return out, nil
+}
+
+// facts takes the plan of a cut apart and checks each thing by itself. Asked about "the wand hovers above the tiny
+// blue flame" as a whole, the model saw a wand and a flame and was content, while the flame was large and yellow.
+func (p *Pipeline) facts(ctx context.Context, l loaded, fr []adapter.Blob, shot string, c domain.Cut) (out []Miss, err error) {
+	s := typ("string")
+	plan, err := chat[struct {
+		Facts []struct {
+			Fact     string `json:"fact"`
+			Opposite string `json:"opposite"`
+		} `json:"facts"`
+	}](ctx, l, adapter.ChatRequest{User: fmt.Sprintf("The plan of one piece of a film shot.\nThe whole shot: %s\nThis piece, picture: %s\nThis piece, action: %s\n\nWhat must be true in the last picture of this piece for the story to work? Write one to four facts about people and things, the most important first. Each fact is one short sentence about one property that a still picture can show: where a person or thing is, who holds it, whether it touches something, whether it is open, lit, broken, large or tiny, and its colour when the plan names it. Split what the plan says in one breath: \"the wand hovers above the tiny blue flame\" is three facts. For each one give the opposite, the picture that would tell another story. Leave out light in the room, faces, looks, small gestures, camera and framing.", shot, c.Framing, c.Action),
+		Schema: inOrder{{"facts", arr(inOrder{{"fact", s}, {"opposite", s}})}}})
+	if err != nil || len(plan.Facts) == 0 {
+		return nil, err
+	}
+	fs := plan.Facts[:min(4, len(plan.Facts))]
+	last := fr[max(0, len(fr)-3):]
+	q := strings.Builder{}
+	for i, f := range fs {
+		fmt.Fprintf(&q, "%d. A: %s B: %s\n", i+1, sentence(f.Fact), sentence(f.Opposite))
+	}
+	got, err := chat[struct {
+		Answers []struct {
+			Number int    `json:"number"`
+			Seen   string `json:"seen"`
+			Which  string `json:"which"`
+		} `json:"answers"`
+	}](ctx, l, adapter.ChatRequest{Images: last, User: "The last pictures of a piece of film, about half a second apart. For each number, describe that person or thing as it is in the last picture: its place, size and colour. Then say which sentence fits the last picture better: A, B, or \"unclear\" when it is outside the picture, too small or in between.\n" + q.String(),
+		Schema: inOrder{{"answers", arr(inOrder{{"number", typ("integer")}, {"seen", s}, {"which", enum("A", "B", "unclear")}})}}})
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range got.Answers {
+		if a.Number >= 1 && a.Number <= len(fs) && a.Which == "B" {
+			out = append(out, Miss{Planned: "At the end: " + fs[a.Number-1].Fact, Seen: a.Seen, Kind: "action", Weight: "story", Repeated: true})
+		}
+	}
+	return
 }
 
 // lookAgain asks one question about one claim, and wants to hear what speaks for the take first.

@@ -391,10 +391,10 @@ func (p *Pipeline) shotOn(t *store.T, f *finishState, s domain.Shot) (bool, erro
 	return true, err
 }
 
-// newestFinal is the newest good final that belongs to the shot as it is written now, or the newest refused one.
+// newestFinal is the best good final that belongs to the shot as it is written now, or the newest refused one.
 func (f *finishState) newestFinal(s domain.Shot, ks []domain.Take) *domain.Take {
 	st := f.shot(s.ID)
-	var newest *domain.Take
+	var newest, good *domain.Take
 	for _, k := range ks { // newest first
 		if k.Quality != domain.QualityFinal || k.Number <= st.After || k.Media == nil {
 			continue
@@ -407,14 +407,29 @@ func (f *finishState) newestFinal(s domain.Shot, ks []domain.Take) *domain.Take 
 		}
 		if s.ApprovedTakeID != nil && *s.ApprovedTakeID == k.ID && st.Mine != k.ID || store.SameSpec(first.Spec, s.Spec) {
 			if k.Status == domain.TakePassed || k.Status == domain.TakeApproved {
-				return &k
+				if good == nil || doubts(k) < doubts(*good) {
+					good = &k
+				}
 			}
 			if newest == nil {
 				newest = &k
 			}
 		}
 	}
+	if good != nil {
+		return good
+	}
 	return newest
+}
+
+// doubts counts what the checks noticed about a take that passed. Of several good ones, the one with the fewest is taken.
+func doubts(k domain.Take) (n int) {
+	for _, f := range k.Findings {
+		if strings.HasPrefix(f.Code, "W-") || strings.HasPrefix(f.Code, "R-") {
+			n++
+		}
+	}
+	return
 }
 
 func (p *Pipeline) draftOn(t *store.T, f *finishState, s domain.Shot, ks []domain.Take) (bool, error) {
