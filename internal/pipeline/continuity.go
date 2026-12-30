@@ -1,0 +1,234 @@
+package pipeline
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/piwi3910/video-framework/internal/adapter"
+	"github.com/piwi3910/video-framework/internal/domain"
+	"github.com/piwi3910/video-framework/internal/queue"
+	"github.com/piwi3910/video-framework/internal/store"
+)
+
+// Continuity compares the shots of an episode with each other. Every shot can be right by itself, and still one of
+// them is lit like noon between two that play at night.
+
+const (
+	groupMost  = 5 // shots looked at together; the next group starts with the last shot of this one
+	groupWidth = 448
+)
+
+type continuityInput struct {
+	EpisodeID string   `json:"episode_id"`
+	Takes     []string `json:"takes"` // in playing order
+}
+
+// Break is a place where two shots don't belong together.
+type Break struct {
+	Shot    string `json:"shot"` // id of the shot to change
+	Other   string `json:"other"`
+	Kind    string `json:"kind"`
+	Problem string `json:"problem"`
+	Should  string `json:"should"` // how it has to look
+	Sure    bool   `json:"sure"`   // two pictures side by side say the same
+}
+
+// Continuity queues a comparison of these takes, or of the ones an export would use.
+func (p *Pipeline) Continuity(t *store.T, episodeID string, takes []string, w When) (domain.Job, error) {
+	e, err := t.Episode(episodeID)
+	if err != nil {
+		return domain.Job{}, err
+	}
+	a, err := t.AgentFor(e.ProjectID, domain.RoleReviewer)
+	if err != nil {
+		return domain.Job{}, err
+	}
+	if a.ModelID == nil {
+		return domain.Job{}, domain.Busy("The Reviewer agent has no model yet. Choose one under Agents and models.")
+	}
+	if len(takes) == 0 {
+		shots, err := t.EpisodeShots(episodeID)
+		if err != nil {
+			return domain.Job{}, err
+		}
+		for _, s := range shots {
+			if s.TakeID != "" {
+				takes = append(takes, s.TakeID)
+			}
+		}
+	}
+	if len(takes) < 2 {
+		return domain.Job{}, domain.Busy("There are no two shots with a take to compare yet.")
+	}
+	for _, id := range takes {
+		k, err := t.Take(id)
+		if err != nil {
+			return domain.Job{}, err
+		}
+		s, err := t.Shot(k.ShotID)
+		if err != nil {
+			return domain.Job{}, err
+		}
+		if s.EpisodeID != episodeID || k.Media == nil {
+			return domain.Job{}, domain.Bad("Take %d of %q can't be compared.", k.Number, s.Title)
+		}
+	}
+	return t.Enqueue(store.NewJob{ProjectID: e.ProjectID, Type: "continuity", Agent: domain.RoleReviewer, Title: fmt.Sprintf("Compare the shots: episode %d, %s", e.Number, e.Title), Priority: w.Priority, Input: continuityInput{episodeID, takes}})
+}
+
+type still struct {
+	shot     domain.Shot
+	scene    domain.Scene
+	cut      int
+	framing  string
+	blob     adapter.Blob
+	position int // in the list of shots
+}
+
+const continuityAsk = `You are the script supervisor of a film. The pictures are in the order of the film. They were made separately, and they must look like one film.
+Look for pictures that a viewer would not believe to be from the same story moment as their neighbours:
+- light: the room is bright like day in one picture and dark or candle-lit in the ones around it, or the main light has another colour
+- clothes: somebody wears something else, or a coat is open, torn or missing, without a reason
+- hair or face: another person, another hair length or colour
+- thing: an object has another shape or colour
+- place: the room has other walls, windows or furniture
+Another camera position, distance, sharpness or facial expression is normal. A change that the text of the shots explains is normal: a new scene, a door that opens, a flame that shrinks. Something that is only outside the frame is not missing.
+For each problem name the picture that has to change, which is the one that differs from the others and from its text, a picture it doesn't fit to, what is wrong, and in should how the first one has to look. Leave the list empty when the pictures belong together.`
+
+func (p *Pipeline) continuity(ctx context.Context, r queue.Run) (res queue.Result, err error) {
+	l, err := p.load(ctx, r.Job)
+	if err != nil {
+		return
+	}
+	var in continuityInput
+	if err = json.Unmarshal(r.Job.Input, &in); err != nil {
+		return
+	}
+	type entry struct {
+		take  domain.Take
+		shot  domain.Shot
+		scene domain.Scene
+	}
+	es := []entry{}
+	err = p.S.Do(ctx, func(t *store.T) error {
+		for _, id := range in.Takes {
+			k, err := t.Take(id)
+			if err != nil {
+				return err
+			}
+			s, err := t.Shot(k.ShotID)
+			if err != nil {
+				return err
+			}
+			c, err := t.Scene(s.SceneID)
+			if err != nil {
+				return err
+			}
+			es = append(es, entry{k, s, c})
+		}
+		return nil
+	})
+	if err != nil {
+		return
+	}
+	pics := []still{}
+	for n, e := range es {
+		if e.take.Media == nil {
+			return res, queue.Permanent{Err: fmt.Errorf("the take of %q has no video any more", e.shot.Title)}
+		}
+		at, err := p.cutTimes(ctx, e.take)
+		if err != nil {
+			return res, err
+		}
+		for i := range len(at) - 1 {
+			mid := (at[i] + at[i+1]) / 2
+			b, err := p.framesBetween(ctx, *e.take.Media, mid, mid+0.2, 1, groupWidth)
+			if err != nil {
+				return res, err
+			}
+			x := still{shot: e.shot, scene: e.scene, cut: i + 1, framing: e.take.Spec.Framing, blob: b[0], position: n}
+			if len(e.take.Spec.Cuts) > 0 {
+				x.framing = e.take.Spec.Cuts[i].Framing + ". " + e.take.Spec.Cuts[i].Action
+			}
+			pics = append(pics, x)
+		}
+	}
+	l.agent.Instructions = ""
+	s := typ("string")
+	out := []Break{}
+	for from := 0; from < len(es)-1; from += groupMost - 1 {
+		group := []still{}
+		for _, x := range pics {
+			if x.position >= from && x.position < from+groupMost {
+				group = append(group, x)
+			}
+		}
+		var q strings.Builder
+		q.WriteString(continuityAsk + "\n\n")
+		images := []adapter.Blob{}
+		for i, x := range group {
+			fmt.Fprintf(&q, "Picture %d: scene %d (%s), shot %q: %s\n", i+1, x.scene.Number, x.scene.Title, x.shot.Title, x.framing)
+			images = append(images, x.blob)
+		}
+		got, err := chat[struct {
+			Problems []struct {
+				Picture int    `json:"picture"`
+				Other   int    `json:"other"`
+				Kind    string `json:"kind"`
+				Problem string `json:"problem"`
+				Should  string `json:"should"`
+			} `json:"problems"`
+		}](ctx, l, adapter.ChatRequest{Images: images, User: q.String(), Schema: obj(map[string]any{"problems": arr(inOrder{
+			{"picture", typ("integer")}, {"other", typ("integer")}, {"kind", enum("light", "clothes", "hair", "face", "thing", "place")}, {"problem", s}, {"should", s}})})})
+		if err != nil {
+			return res, err
+		}
+		for _, b := range got.Problems {
+			if b.Picture < 1 || b.Picture > len(group) || b.Other < 1 || b.Other > len(group) {
+				continue
+			}
+			x, y := group[b.Picture-1], group[b.Other-1]
+			if x.shot.ID == y.shot.ID { // the cuts of a shot come from one clip
+				continue
+			}
+			if slices.ContainsFunc(out, func(o Break) bool { return o.Shot == x.shot.ID && o.Kind == b.Kind && o.Sure }) {
+				continue
+			}
+			k := Break{Shot: x.shot.ID, Other: y.shot.ID, Kind: b.Kind, Problem: b.Problem, Should: b.Should}
+			if k.Sure, err = p.sideBySide(ctx, l, x, y, b.Kind); err != nil {
+				return res, err
+			}
+			out = append(out, k)
+		}
+		r.Progress(float64(min(from+groupMost, len(es)))/float64(len(es)), "")
+	}
+	return queue.Result{Output: map[string]any{"breaks": out}}, nil
+}
+
+var sideAsk = map[string]string{
+	"light":   "Compare only the light: how bright the room is, whether it looks like day or night, and which light source leads. The camera stands elsewhere, so shadows may fall differently.",
+	"clothes": "Compare only the clothes of the same person. Parts outside the frame don't count.",
+	"hair":    "Compare only the hair of the same person: length, colour, how it is worn. Wet, wind and light may differ.",
+	"face":    "Compare only the faces of the same person. Is it the same person? Light, angle and expression may differ.",
+	"thing":   "Compare only the objects that are in both pictures.",
+	"place":   "Compare only the room: walls, windows, furniture. The camera stands elsewhere.",
+}
+
+// sideBySide shows only the two pictures and doesn't repeat the claim.
+func (p *Pipeline) sideBySide(ctx context.Context, l loaded, x, y still, kind string) (bool, error) {
+	ask, ok := sideAsk[kind]
+	if !ok {
+		return false, errors.New("unknown kind " + kind)
+	}
+	a, err := chat[struct {
+		First  string `json:"first"`
+		Second string `json:"second"`
+		Fits   string `json:"fits"`
+	}](ctx, l, adapter.ChatRequest{Images: []adapter.Blob{x.blob, y.blob}, User: "Two pictures from one film, a few seconds apart in the story, from different camera positions. " + ask + " Describe this in the first picture, then in the second. Then answer: would a viewer accept both as the same moment?",
+		Schema: inOrder{{"first", typ("string")}, {"second", typ("string")}, {"fits", enum("yes", "with doubt", "no")}}})
+	return a.Fits == "no", err
+}

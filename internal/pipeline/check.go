@@ -106,10 +106,12 @@ func onlyLuck(fs []domain.Finding) bool {
 }
 
 // stepOutput decodes the output of a review, rules or check job.
-func stepOutput(j domain.Job, v *Review, rl *ruleOutput, m *adapter.Measurement) error {
+func stepOutput(j domain.Job, v *Review, w *Watch, rl *ruleOutput, m *adapter.Measurement) error {
 	switch j.Type {
 	case "review":
 		return json.Unmarshal(j.Output, v)
+	case "watch":
+		return json.Unmarshal(j.Output, w)
 	case "rules":
 		return json.Unmarshal(j.Output, rl)
 	case "check":

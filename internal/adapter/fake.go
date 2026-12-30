@@ -84,6 +84,10 @@ func (f Fake) Chat(ctx context.Context, m domain.Model, r ChatRequest) (json.Raw
 		}
 		out = map[string]any{"shots": []any{shot("Arrival", "She opens the door and steps inside.", "Wide shot at eye level", ""), shot("The line", "She stops and looks up.", "Close-up at eye level", "I told you I would come back.")}}
 	case domain.RoleReviewer:
+		if a, ok := practiceWatch(m, r); ok {
+			out = a
+			break
+		}
 		if r.CloseUp {
 			ok, _ := m.Options["false_alarm"].(bool)
 			out = map[string]any{"seen": "a hand", "correctly_formed": ok, "problem": "six fingers"}
@@ -129,6 +133,40 @@ func (f Fake) Chat(ctx context.Context, m domain.Model, r ChatRequest) (json.Raw
 		return nil, fmt.Errorf("the practice model has no answer for %s", r.Role)
 	}
 	return json.Marshal(out)
+}
+
+// practiceWatch answers the script supervisor's questions. The option miss names something that a draft doesn't show
+// until the wording says "clearly", and the option odd_shot is a shot that doesn't fit to the others until then.
+func practiceWatch(m domain.Model, r ChatRequest) (any, bool) {
+	miss, _ := m.Options["miss"].(string)
+	odd, _ := m.Options["odd_shot"].(string)
+	switch {
+	case strings.Contains(r.User, "one uncut piece of film"):
+		return map[string]any{"seen": "A woman looks up."}, true
+	case strings.Contains(r.User, "\nThe plan:\n"):
+		ms := []any{}
+		if miss != "" && strings.Contains(r.User, miss) && !strings.Contains(r.User, "clearly") {
+			ms = append(ms, map[string]any{"planned": miss, "seen": "nothing of it", "kind": "action", "serious": true})
+		}
+		return map[string]any{"misses": ms}, true
+	case strings.Contains(r.User, "Then answer: would a viewer understand"):
+		return map[string]any{"for": "", "against": "", "shown": "no"}, true
+	case strings.Contains(r.User, "script supervisor of a film"):
+		ps := []any{}
+		for i, l := range strings.Split(r.User[strings.Index(r.User, "\n\n"):], "\n")[2:] {
+			if odd != "" && strings.Contains(l, fmt.Sprintf("shot %q", odd)) && !strings.Contains(l, "clearly") {
+				other := i // the picture before
+				if i == 0 {
+					other = 2
+				}
+				ps = append(ps, map[string]any{"picture": i + 1, "other": other, "kind": "light", "problem": "It is day.", "should": "It is night."})
+			}
+		}
+		return map[string]any{"problems": ps}, true
+	case strings.Contains(r.User, "would a viewer accept both"):
+		return map[string]any{"first": "day", "second": "night", "fits": "no"}, true
+	}
+	return nil, false
 }
 
 func (f Fake) Media(ctx context.Context, m domain.Model, r MediaRequest, _ string, p Progress) (Blob, error) {

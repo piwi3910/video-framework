@@ -176,7 +176,7 @@ func TestWithoutACheckerNothingIsMeasured(t *testing.T) {
 	do[any](e, "PATCH", "/agents/checker", M{"model_id": nil}, 200)
 	s := e.story()
 	jobs := do[[]domain.Job](e, "POST", "/shots/"+s.shot.ID+"/run", M{}, 201)
-	if len(jobs) != 5 || slices.ContainsFunc(jobs, func(j domain.Job) bool { return j.Type == "check" }) {
+	if len(jobs) != 6 || slices.ContainsFunc(jobs, func(j domain.Job) bool { return j.Type == "check" }) {
 		t.Fatalf("jobs: %+v", jobs)
 	}
 	eventually(t, "the shot needs you", func() bool { return e.shot(s.shot.ID).Status == domain.ShotNeedsYou })

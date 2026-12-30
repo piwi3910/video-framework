@@ -43,7 +43,7 @@ func New(s *store.Store, q *queue.Queue) *Pipeline {
 	p := &Pipeline{S: s, Q: q}
 	q.Handlers = map[string]queue.Handler{
 		"write": p.write, "plan": p.plan, "reference": p.reference, "voice_sample": p.voiceSample, "posting": p.posting, "prompt": p.prompt, "render": p.render,
-		"review": p.review, "rules": p.rules, "check": p.check, "decide": p.decide, "repair": p.repair,
+		"review": p.review, "watch": p.watch, "continuity": p.continuity, "rules": p.rules, "check": p.check, "decide": p.decide, "repair": p.repair,
 		"chat": p.chat, "voice": p.speech, "sound": p.sound, "resound": p.sound, "upscale": p.upscale,
 	}
 	q.Handlers["export"] = p.export
@@ -219,6 +219,15 @@ func (p *Pipeline) startTake(t *store.T, s domain.Shot, k domain.Take, w When) (
 		}
 	}
 	before := []string{b}
+	if k.Quality != domain.QualityStoryboard {
+		rv, e := t.AgentFor(proj.ID, domain.RoleReviewer)
+		if e != nil {
+			return nil, e
+		}
+		if k.Quality == domain.QualityFinal || rv.ModelID != nil {
+			before = append(before, add("watch", domain.RoleReviewer, "Compare with the plan", b))
+		}
+	}
 	if k.Quality == domain.QualityFinal {
 		before = append(before, add("review", domain.RoleReviewer, "Review", b), add("rules", domain.RoleRuleChecker, "Check rules", b))
 	}
@@ -338,6 +347,10 @@ func (p *Pipeline) failed(t *store.T, j domain.Job) error {
 		return chatFailed(t, j)
 	case "score", "music":
 		return musicChanged(t, j)
+	case "watch":
+		if again(j) {
+			return nil
+		}
 	case "upscale", "resound": // the take is as good as it was
 		return nil
 	}
@@ -366,6 +379,14 @@ func (p *Pipeline) failed(t *store.T, j domain.Job) error {
 	return settle(t, s, k.ID)
 }
 
+// again tells a second check of a finished take from the check that the take is waiting for.
+func again(j domain.Job) bool {
+	var in struct {
+		Again bool `json:"again"`
+	}
+	return json.Unmarshal(j.Input, &in) == nil && in.Again
+}
+
 // Resumed puts the shot and take back to work after the user retries a job.
 func (p *Pipeline) Resumed(t *store.T, j domain.Job) error {
 	if j.Type == "export" {
@@ -386,7 +407,7 @@ func (p *Pipeline) Resumed(t *store.T, j domain.Job) error {
 		m.State, m.Error = domain.MessageThinking, ""
 		return t.SaveMessage(m)
 	}
-	if j.TakeID == nil || j.ShotID == nil || j.Type == "upscale" || j.Type == "resound" {
+	if j.TakeID == nil || j.ShotID == nil || j.Type == "upscale" || j.Type == "resound" || again(j) {
 		return nil
 	}
 	s, err := t.Shot(*j.ShotID)
@@ -891,6 +912,7 @@ func (p *Pipeline) decide(ctx context.Context, r queue.Run) (res queue.Result, e
 	var rl ruleOutput
 	var m adapter.Measurement
 	var words []adapter.Phrase
+	var w Watch
 	err = p.S.Do(ctx, func(t *store.T) (err error) {
 		if words, err = placed(t, l.take.ID); err != nil {
 			return
@@ -900,7 +922,7 @@ func (p *Pipeline) decide(ctx context.Context, r queue.Run) (res queue.Result, e
 			if err != nil {
 				return err
 			}
-			if err := stepOutput(j, &v, &rl, &m); err != nil {
+			if err := stepOutput(j, &v, &w, &rl, &m); err != nil {
 				return err
 			}
 		}
@@ -924,14 +946,15 @@ func (p *Pipeline) decide(ctx context.Context, r queue.Run) (res queue.Result, e
 		}
 	}
 	m, murmur := soundSpeaks(m, l.take)
-	find := Judge(people, v, rl, m)
+	find := append(Judge(people, v, rl, m), watched(w)...)
 	if l.take.Quality != domain.QualityFinal { // a quick take is for looking at, so nothing fails it
 		find = []domain.Finding{}
 		for _, f := range m.Findings {
 			find = append(find, domain.Finding{Code: f.Code, Severity: domain.SeverityWarn, Detail: f.Detail, Source: "checker"})
 		}
+		find = append(find, watched(w)...) // what goes wrong here goes wrong in the final too
 	}
-	fails := slices.ContainsFunc(find, func(f domain.Finding) bool { return f.Severity == domain.SeverityFail })
+	fails := l.take.Quality == domain.QualityFinal && slices.ContainsFunc(find, func(f domain.Finding) bool { return f.Severity == domain.SeverityFail })
 	next := "ask_you"
 	if fails && l.take.Round < MaxRounds {
 		next = "repair"
