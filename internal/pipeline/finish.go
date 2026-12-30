@@ -26,14 +26,17 @@ const (
 )
 
 type finishShot struct {
-	Drafts   int    `json:"drafts"`
-	Finals   int    `json:"finals"`
-	Sounds   int    `json:"sounds"`
-	Reworded string `json:"reworded"` // the take whose mistakes the last rewording was for
-	After    int    `json:"after"`    // only finals with a higher number count
-	Mine     string `json:"mine"`     // the take that was approved here and not by the user
-	GaveUp   bool   `json:"gave_up"`
-	Matched  bool   `json:"matched"` // it was made again to fit to the others, once
+	Drafts   int              `json:"drafts"`
+	Finals   int              `json:"finals"`
+	Sounds   int              `json:"sounds"`
+	Reworded string           `json:"reworded"` // the take whose mistakes the last rewording was for
+	After    int              `json:"after"`    // only finals with a higher number count
+	Mine     string           `json:"mine"`     // the take that was approved here and not by the user
+	GaveUp   bool             `json:"gave_up"`
+	Weighed  []string         `json:"weighed"` // refused takes that were looked at once more
+	Origin   *domain.ShotSpec `json:"origin"`  // the shot as the author wrote it
+	Mended   *domain.ShotSpec `json:"mended"`  // and as it was when this began to change it last
+	Matched  bool             `json:"matched"` // it was made again to fit to the others, once
 }
 
 type finishState struct {
@@ -94,8 +97,18 @@ func (p *Pipeline) Finish(t *store.T, episodeID string, replace bool) (domain.Fi
 	}
 	now := time.Now().UTC()
 	f := finishState{Finish: domain.Finish{EpisodeID: episodeID, Status: domain.FinishWorking, Step: "Starting", Replace: replace, Fixed: []domain.FinishNote{}, Open: []domain.FinishNote{}, StartedAt: now, UpdatedAt: now}, Shots: map[string]*finishShot{}}
-	for id, s := range old.Shots { // what was approved here last time isn't the user's choice
-		f.shot(id).Mine = s.Mine
+	for id, s := range old.Shots {
+		f.shot(id).Mine = s.Mine // what was approved here last time isn't the user's choice
+		now, err := t.Shot(id)
+		if errors.Is(err, domain.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return old.Finish, err
+		}
+		if s.Origin != nil && s.Mended != nil && store.SameSpec(now.Spec, *s.Mended) { // nobody has rewritten it since
+			f.shot(id).Origin, f.shot(id).Mended = s.Origin, s.Mended
+		}
 	}
 	return f.Finish, t.SaveFinish(episodeID, f.Status, f)
 }
@@ -273,6 +286,13 @@ func (p *Pipeline) faults(t *store.T, k domain.Take) (out []string, ready bool, 
 		return nil, false, err
 	}
 	fs := watched(w)
+	weighed, err := t.StepOutput(k.ID, "weigh")
+	if err != nil {
+		return nil, false, err
+	}
+	if string(weighed) != "null" { // it looked at the plan again, and what it found is with the take
+		fs = nil
+	}
 	if k.Status == domain.TakeRejected || k.Status == domain.TakeError {
 		fs = append(slices.Clone(k.Findings), fs...)
 	}
@@ -307,6 +327,10 @@ func (p *Pipeline) shotsOn(t *store.T, f *finishState, shots []domain.Shot) (bus
 
 func (p *Pipeline) shotOn(t *store.T, f *finishState, s domain.Shot) (bool, error) {
 	st := f.shot(s.ID)
+	if st.Origin == nil {
+		st.Origin = &s.Spec
+	}
+	st.Mended = &s.Spec
 	if st.GaveUp || !f.mayTouch(s) {
 		return false, nil
 	}
@@ -329,6 +353,19 @@ func (p *Pipeline) shotOn(t *store.T, f *finishState, s domain.Shot) (bool, erro
 			}
 			return false, nil
 		}
+		again := false
+		for _, k := range ks { // a refused take may be good enough, and that costs seconds
+			if k.Quality == domain.QualityFinal && k.Number > st.After && k.Media != nil && k.Status == domain.TakeRejected && !slices.Contains(st.Weighed, k.ID) {
+				st.Weighed = append(st.Weighed, k.ID)
+				if _, err := p.enqueueWeigh(t, s, k); err != nil {
+					return false, err
+				}
+				again = true
+			}
+		}
+		if again {
+			return true, nil
+		}
 		if st.Finals >= finalRuns {
 			return false, p.giveUp(t, f, s, ks)
 		}
@@ -338,7 +375,7 @@ func (p *Pipeline) shotOn(t *store.T, f *finishState, s domain.Shot) (bool, erro
 			if !f.Finals { // its new words are tried as a draft first
 				st.After = final.Number
 			}
-			_, err := p.enqueueReword(t, s, bad)
+			_, err := p.enqueueReword(t, s, *st.Origin, bad)
 			return true, err
 		}
 		st.After = final.Number
@@ -354,18 +391,30 @@ func (p *Pipeline) shotOn(t *store.T, f *finishState, s domain.Shot) (bool, erro
 	return true, err
 }
 
-// newestFinal is the newest final that belongs to the shot as it is written now.
+// newestFinal is the newest good final that belongs to the shot as it is written now, or the newest refused one.
 func (f *finishState) newestFinal(s domain.Shot, ks []domain.Take) *domain.Take {
 	st := f.shot(s.ID)
+	var newest *domain.Take
 	for _, k := range ks { // newest first
 		if k.Quality != domain.QualityFinal || k.Number <= st.After || k.Media == nil {
 			continue
 		}
-		if s.ApprovedTakeID != nil && *s.ApprovedTakeID == k.ID || k.Round > 1 || store.SameSpec(k.Spec, s.Spec) {
-			return &k
+		first := k // a repair can change the words of its take, so the first round of its run counts
+		for _, x := range ks {
+			if x.Quality == domain.QualityFinal && x.Number < first.Number && first.Round > 1 && x.Round == first.Round-1 {
+				first = x
+			}
+		}
+		if s.ApprovedTakeID != nil && *s.ApprovedTakeID == k.ID && st.Mine != k.ID || store.SameSpec(first.Spec, s.Spec) {
+			if k.Status == domain.TakePassed || k.Status == domain.TakeApproved {
+				return &k
+			}
+			if newest == nil {
+				newest = &k
+			}
 		}
 	}
-	return nil
+	return newest
 }
 
 func (p *Pipeline) draftOn(t *store.T, f *finishState, s domain.Shot, ks []domain.Take) (bool, error) {
@@ -402,7 +451,7 @@ func (p *Pipeline) draftOn(t *store.T, f *finishState, s domain.Shot, ks []domai
 	}
 	st.Reworded = draft.ID
 	f.fixed(s, strings.Join(bad, " "), fmt.Sprintf("Seen in draft %d, and the shot was reworded", draft.Number))
-	_, err = p.enqueueReword(t, s, bad)
+	_, err = p.enqueueReword(t, s, *st.Origin, bad)
 	return true, err
 }
 
@@ -513,7 +562,7 @@ func (p *Pipeline) mend(t *store.T, f *finishState, shots []domain.Shot, j domai
 			st.Finals = min(st.Finals, finalRuns-1)
 		}
 		f.fixed(s, text, "It didn't fit to the shots next to it, and was reworded")
-		if _, err := p.enqueueReword(t, s, found); err != nil {
+		if _, err := p.enqueueReword(t, s, *st.Origin, found); err != nil {
 			return again, err
 		}
 		again = true

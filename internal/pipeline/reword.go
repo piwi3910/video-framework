@@ -17,7 +17,8 @@ import (
 // the words are the reason.
 
 type rewordInput struct {
-	Problems []string `json:"problems"`
+	Problems []string         `json:"problems"`
+	Origin   *domain.ShotSpec `json:"origin"` // the shot as the author wrote it
 }
 type change struct {
 	Cut   int    `json:"cut"`
@@ -33,21 +34,82 @@ const rewordRules = `A video model made this shot, and the checks found mistakes
 - Change as little as possible, and only the cuts that have the mistake. Give the whole new text of each field that you change, and keep everything in it that was right.
 - Say what the picture shows, in the present tense, one step after the other: where a thing is at the start, who moves it, and where it is at the end. The model only sees the words of this shot.
 - One cut can hold one or two clear actions. When it asks for more, keep the one that the story needs and drop the others.
-- When the model couldn't do a movement, begin after it: write the state that it leads to, for example "He already stands inside the room".
+- What happens must stay the same: who is where at the end, who holds what, what is open, lit or broken. Never put another event in its place, and never leave out the event that a mistake is about.
+- When the model couldn't do a movement, make it easier to film: change the camera position so that the movement is simple to see, for example "from inside the room, the open door behind him" and "He walks in towards the camera", or begin after it and show the state that it leads to, with things in view that prove it.
 - When the light was wrong, say in the framing of every cut what the only light source is and how dark the rest is.
 - Never write what must not be there, because the model draws what it reads. No feelings, no "slowly" twice, no camera words in the action.
 - Never change who the people are, their lines, or how the story goes.`
 
-func (p *Pipeline) enqueueReword(t *store.T, s domain.Shot, problems []string) (domain.Job, error) {
+func (p *Pipeline) enqueueReword(t *store.T, s domain.Shot, origin domain.ShotSpec, problems []string) (domain.Job, error) {
 	proj, err := t.ShotProject(s.ID)
 	if err != nil {
 		return domain.Job{}, err
 	}
-	return t.Enqueue(store.NewJob{ProjectID: proj.ID, ShotID: s.ID, Type: "reword", Agent: domain.RoleRepair, Title: "Reword: " + s.Title, Input: rewordInput{problems}})
+	return t.Enqueue(store.NewJob{ProjectID: proj.ID, ShotID: s.ID, Type: "reword", Agent: domain.RoleRepair, Title: "Reword: " + s.Title, Input: rewordInput{problems, &origin}})
 }
 
-// askReword gets new words for a shot. What can't be used is left out, so the answer may be the same spec.
-func askReword(ctx context.Context, l loaded, spec domain.ShotSpec, problems []string) (domain.ShotSpec, string, error) {
+// askReword gets new words for a shot that still tell what the author wrote. A repair agent that couldn't get a man
+// to walk into a room once wrote that the woman shields her eyes instead, and the take passed, because it was
+// compared with the new words. When no such words are found, the spec comes back as it was.
+func askReword(ctx context.Context, l loaded, spec, origin domain.ShotSpec, problems []string) (domain.ShotSpec, string, error) {
+	tries := slices.Clone(problems)
+	why := ""
+	for range 3 {
+		out, reason, err := reworded(ctx, l, spec, tries)
+		if err != nil || store.SameSpec(out, spec) {
+			return spec, reason, err
+		}
+		why = reason
+		lost, err := lostEvent(ctx, l, origin, out)
+		if err != nil {
+			return spec, "", err
+		}
+		if lost == "" {
+			return out, why, nil
+		}
+		tries = append(slices.Clone(problems), "Your last new text changed the story, which is not allowed: "+lost)
+	}
+	return spec, "No other words tell the same story, so they were left alone. " + why, nil
+}
+
+func telling(s domain.ShotSpec) string {
+	if len(s.Cuts) == 0 {
+		return "1. " + s.Framing + ". " + s.Action + "\n"
+	}
+	out := ""
+	for i, c := range s.Cuts {
+		out += fmt.Sprintf("%d. %s. %s\n", i+1, c.Framing, c.Action)
+	}
+	return out
+}
+
+// lostEvent says what of the author's version no longer happens in the new one, or nothing.
+func lostEvent(ctx context.Context, l loaded, origin, now domain.ShotSpec) (string, error) {
+	l.agent.Instructions = ""
+	a, err := chat[struct {
+		Events []struct {
+			Cut    int    `json:"cut"`
+			Event  string `json:"event"`
+			InNew  string `json:"in_new_text"`
+			Status string `json:"status"`
+		} `json:"events"`
+		Invented string `json:"invented"`
+	}](ctx, l, adapter.ChatRequest{User: "Two versions of the text of one film shot, piece by piece.\n\nThe author's version:\n" + telling(origin) + "\nThe new version:\n" + telling(now) +
+		"\nList the events of the author's version that the story needs: who comes in or leaves, who takes, gives, holds or puts down an important thing, what opens, closes, breaks, lights up, shrinks or goes out. For each one quote where the new version tells it, or its result. status: \"kept\" when it happens or its result is shown, \"lost\" when neither. Another camera position, another order of small movements, and small gestures that are gone are fine. In invented name an action of the new version that means something else for the story, or \"none\".",
+		Schema: inOrder{{"events", arr(inOrder{{"cut", typ("integer")}, {"event", typ("string")}, {"in_new_text", typ("string")}, {"status", enum("kept", "lost")}})}, {"invented", typ("string")}}})
+	if err != nil {
+		return "", err
+	}
+	lost := []string{}
+	for _, e := range a.Events {
+		if e.Status == "lost" {
+			lost = append(lost, "this no longer happens: "+sentence(e.Event))
+		}
+	}
+	return strings.Join(lost, " "), nil
+}
+
+func reworded(ctx context.Context, l loaded, spec domain.ShotSpec, problems []string) (domain.ShotSpec, string, error) {
 	var q strings.Builder
 	fmt.Fprintf(&q, "%s\n\nThe shot: %s\n", rewordRules, spec.Action)
 	if len(spec.Cuts) == 0 {
@@ -103,7 +165,11 @@ func (p *Pipeline) reword(ctx context.Context, r queue.Run) (res queue.Result, e
 	if err = p.S.Do(ctx, func(t *store.T) (err error) { s, err = t.Shot(*r.Job.ShotID); return }); err != nil {
 		return
 	}
-	spec, why, err := askReword(ctx, l, s.Spec, in.Problems)
+	origin := s.Spec
+	if in.Origin != nil {
+		origin = *in.Origin
+	}
+	spec, why, err := askReword(ctx, l, s.Spec, origin, in.Problems)
 	if err != nil {
 		return
 	}

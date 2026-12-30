@@ -115,6 +115,10 @@ func (f Fake) Chat(ctx context.Context, m domain.Model, r ChatRequest) (json.Raw
 	case domain.RoleSetBuilder:
 		return json.RawMessage(practiceSet), nil
 	case domain.RoleRepair:
+		if strings.Contains(r.User, "\nThe author's version:\n") {
+			out = map[string]any{"events": []any{}, "invented": "none"}
+			break
+		}
 		if strings.Contains(r.User, "\nMistakes:\n") {
 			at := strings.LastIndex(r.User, "\naction: ")
 			old, _, _ := strings.Cut(r.User[at+9:], "\n")
@@ -157,6 +161,8 @@ func practiceWatch(m domain.Model, r ChatRequest) (any, bool) {
 		return map[string]any{"misses": ms}, true
 	case strings.Contains(r.User, "Then answer: would a viewer understand"):
 		return map[string]any{"for": "", "against": "", "shown": "no"}, true
+	case strings.Contains(r.User, "does a viewer who follows the story notice"):
+		return map[string]any{"where": "", "looks": "", "notices": "yes"}, true
 	case strings.Contains(r.User, "script supervisor of a film"):
 		ps := []any{}
 		for i, l := range strings.Split(r.User[strings.Index(r.User, "\n\n"):], "\n")[2:] {

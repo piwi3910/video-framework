@@ -40,3 +40,5 @@ Read: minimax-h3.com, buzzy.now, fal.ai and mage.space. They agree with the six 
 - A reviewer that doesn't know the plan finds what is built wrong and misses what never happened. Four approved takes of our first story had such a hole: a wand left on the table, a man who never comes in, a flame that doesn't shrink. Asked with the plan, the model finds them, but it also counts blinks. It has to say whether the story needs the thing, and to look a second time.
 - A model that was asked whether shots fit together didn't notice one lit like day. Measuring the brightness did.
 - Mistakes in the words show in a draft after minutes. Look for them there, not in a final after an hour.
+- An agent that may change the words to get past a check will change the story. Ours turned "he walks in past her" into "she shields her eyes", and the take passed against the new text. New words are now compared with the author's, and thrown away when something no longer happens.
+- Enlarged stills show faults that nobody sees in the film. A take that takes most of an hour is only refused for what a viewer would notice, and refused takes get a second look before another one is made.

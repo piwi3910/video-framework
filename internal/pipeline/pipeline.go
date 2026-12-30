@@ -43,7 +43,7 @@ func New(s *store.Store, q *queue.Queue) *Pipeline {
 	p := &Pipeline{S: s, Q: q}
 	q.Handlers = map[string]queue.Handler{
 		"write": p.write, "plan": p.plan, "reference": p.reference, "voice_sample": p.voiceSample, "posting": p.posting, "prompt": p.prompt, "render": p.render,
-		"review": p.review, "watch": p.watch, "continuity": p.continuity, "reword": p.reword, "film_check": p.filmCheck, "rules": p.rules, "check": p.check, "decide": p.decide, "repair": p.repair,
+		"review": p.review, "watch": p.watch, "continuity": p.continuity, "reword": p.reword, "weigh": p.weighAgain, "film_check": p.filmCheck, "rules": p.rules, "check": p.check, "decide": p.decide, "repair": p.repair,
 		"chat": p.chat, "voice": p.speech, "sound": p.sound, "resound": p.sound, "upscale": p.upscale,
 	}
 	q.Handlers["export"] = p.export
@@ -351,7 +351,7 @@ func (p *Pipeline) failed(t *store.T, j domain.Job) error {
 		if again(j) {
 			return nil
 		}
-	case "upscale", "resound": // the take is as good as it was
+	case "upscale", "resound", "weigh": // the take is as good as it was
 		return nil
 	}
 	if j.TakeID == nil || j.ShotID == nil {
@@ -407,7 +407,7 @@ func (p *Pipeline) Resumed(t *store.T, j domain.Job) error {
 		m.State, m.Error = domain.MessageThinking, ""
 		return t.SaveMessage(m)
 	}
-	if j.TakeID == nil || j.ShotID == nil || j.Type == "upscale" || j.Type == "resound" || again(j) {
+	if j.TakeID == nil || j.ShotID == nil || j.Type == "upscale" || j.Type == "resound" || j.Type == "weigh" || again(j) {
 		return nil
 	}
 	s, err := t.Shot(*j.ShotID)
@@ -954,6 +954,11 @@ func (p *Pipeline) decide(ctx context.Context, r queue.Run) (res queue.Result, e
 		}
 		find = append(find, watched(w)...) // what goes wrong here goes wrong in the final too
 	}
+	if l.take.Quality == domain.QualityFinal {
+		if find, err = p.weigh(ctx, l, find); err != nil {
+			return
+		}
+	}
 	fails := l.take.Quality == domain.QualityFinal && slices.ContainsFunc(find, func(f domain.Finding) bool { return f.Severity == domain.SeverityFail })
 	next := "ask_you"
 	if fails && l.take.Round < MaxRounds {
@@ -1082,7 +1087,7 @@ func (p *Pipeline) repair(ctx context.Context, r queue.Run) (res queue.Result, e
 	k := l.take
 	fix := Fix{Field: "seed", Why: "The wording is clear, and this take missed it."}
 	if missed := planned(k.Findings); r.Job.Agent != nil && len(missed) > 0 { // the words are what can be changed about that
-		spec, why, err := askReword(ctx, l, k.Spec, missed)
+		spec, why, err := askReword(ctx, l, k.Spec, k.Spec, missed)
 		if err != nil {
 			return res, err
 		}

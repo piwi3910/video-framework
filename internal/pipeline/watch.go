@@ -113,7 +113,7 @@ List under misses what the plan says and these frames don't show, or show otherw
 - kind "light": the time of day, or which light source is the main one, is clearly another than planned. Only say this when the plan names it.
 - kind "look": clothes, hair or things clearly differ from the plan.
 weight is "story" only when the rest of the shot builds on it: who comes in or leaves, who takes, gives, holds or puts down an important thing, what opens, closes, breaks, lights up or goes out, who touches whom.
-weight is "small" for everything else: sitting or standing, how fast, how carefully, with which hand, in which direction, where eyes look, a blink, a swallow, a sigh, a trembling, and everything that may happen outside the frame. An action that happens in part or a bit differently is small too, as long as its result is there.
+weight is "small" for everything else: sitting or standing, how fast, how carefully, with which hand, in which direction, where eyes look, a blink, a swallow, a sigh, a trembling, and everything that may happen outside the frame. An action that happens in part or a bit differently is small too, as long as its result is there. So is a state that the plan has from the start and that is only reached in the course of the piece.
 Never list feelings, sounds, camera moves, framing or taste. When everything is there, misses is empty.`
 )
 
@@ -125,6 +125,12 @@ func (p *Pipeline) watch(ctx context.Context, r queue.Run) (res queue.Result, er
 	if l.take.Media == nil {
 		return res, queue.Permanent{Err: errors.New("this take has no video")}
 	}
+	out, err := p.compare(ctx, r, l)
+	return queue.Result{Output: out}, err
+}
+
+// compare looks at every cut of a take with its plan at hand.
+func (p *Pipeline) compare(ctx context.Context, r queue.Run, l loaded) (res Watch, err error) {
 	at, err := p.cutTimes(ctx, l.take)
 	if err != nil {
 		return
@@ -174,7 +180,7 @@ func (p *Pipeline) watch(ctx context.Context, r queue.Run) (res queue.Result, er
 		}
 		r.Progress(float64(i+1)/float64(len(cuts)), "")
 	}
-	return queue.Result{Output: out}, nil
+	return out, nil
 }
 
 // lookAgain asks one question about one claim, and wants to hear what speaks for the take first.
@@ -183,7 +189,7 @@ func (p *Pipeline) lookAgain(ctx context.Context, l loaded, fr []adapter.Blob, m
 		For     string `json:"for"`
 		Against string `json:"against"`
 		Shown   string `json:"shown"`
-	}](ctx, l, adapter.ChatRequest{Images: fr, User: fmt.Sprintf("Frames of one piece of film, in order. The plan: %q. First say what in the frames fits it, then what speaks against it. Then answer: would a viewer understand that this is shown? What counts is the result: a door that ends up open was opened, also when nobody touches its bolt. Looking at something outside the frame is shown when the eyes move there. Answer no only when neither the action nor its result can be seen.", m.Planned),
+	}](ctx, l, adapter.ChatRequest{Images: fr, User: fmt.Sprintf("Frames of one piece of film, in order. The plan: %q. First say what in the frames fits it, then what speaks against it. Then answer: would a viewer understand that this is shown? What counts is the result: a door that ends up open was opened, also when nobody touches its bolt. Looking at something outside the frame is shown when the eyes move there. A state that is reached in the course of the piece is shown, also when the plan has it from the start. Answer no only when neither the action nor its result can be seen in any frame.", m.Planned),
 		Schema: inOrder{{"for", typ("string")}, {"against", typ("string")}, {"shown", enum("yes", "partly", "no")}}})
 	return x.Shown == "no", err
 }
