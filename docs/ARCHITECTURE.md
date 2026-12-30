@@ -18,7 +18,7 @@ A failed `decide` starts a new take through `repair`, which picks one change. If
 
 ## Measured checks
 
-The `check` job sends the take, the script, the characters' pictures and the voice samples to the service in `checks/`. The service compares faces (YuNet and SFace), words (Whisper) and voices (WeSpeaker), and looks for freezes, black frames and cuts. It uses the CPU only and does one check at a time. Codes and limits are in [API](API.md#checks-service).
+The `check` job sends the take, the script, the characters' pictures and the voice samples to the service in `checks/`. The service compares faces (YuNet and SFace), words (Whisper) and voices (WeSpeaker), and looks for freezes, black frames and cuts. Before the sound is laid under a take, the service also compares each phrase of the recording with the lips (MediaPipe), and a phrase that the mouth says later moves there, with its captions. It uses the CPU only and does one check at a time. Codes and limits are in [API](API.md#checks-service).
 
 A project whose checker has no model gets no `check` job, and its takes are only reviewed.
 

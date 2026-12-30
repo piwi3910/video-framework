@@ -86,6 +86,8 @@ API keys are never sent or stored: `options.api_key_env` names an environment va
 
 The `checks` adapter talks to the service in [`checks`](../checks). Another service can take its place if it answers the same way.
 
+`POST /lips` takes `video`, `speech` (the recorded lines) and `spec` (`{"cuts": [0, 4]}`) and returns `{"phrases": [{"start", "end", "to", "open", "off"}]}`: when each phrase is said in the recording, where the lips say it, and `off` when the mouth stays closed and nothing near fits. That becomes `F-LIPS`.
+
 `GET /health` returns `{"ok": true, "checks": ["faces", ...]}` once the models are loaded.
 
 `POST /check` is multipart, with a `Content-Length`:

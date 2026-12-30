@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/piwi3910/video-framework/internal/domain"
@@ -61,7 +62,14 @@ func TestCheckerFindingsDecideATake(t *testing.T) {
 		`{"measured":{"hard_cuts":0},"findings":[{"code":"F-TAIL","severity":"warn","detail":"z"}]}`,
 	}
 	seen := []map[string]string{}
+	fitted := atomic.Int32{}
 	checks := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/lips" { // the mouth says it half a second later
+			io.Copy(io.Discard, r.Body)
+			fitted.Add(1)
+			io.WriteString(w, `{"phrases":[{"start":0.85,"end":1.2,"to":1.35,"open":0,"off":false}]}`)
+			return
+		}
 		got := map[string]string{}
 		mr, _ := r.MultipartReader()
 		for {
@@ -119,6 +127,16 @@ func TestCheckerFindingsDecideATake(t *testing.T) {
 	tk := e.takes(s.shot.ID)
 	if len(tk) != 3 {
 		t.Fatalf("takes: %+v", tk)
+	}
+	if n := fitted.Load(); n != 3 {
+		t.Errorf("%d takes were compared with the lips", n)
+	}
+	var phrases bool
+	for _, j := range do[[]domain.Job](e, "GET", "/jobs?shot_id="+s.shot.ID, nil, 200) {
+		phrases = phrases || j.Type == "sound" && strings.Contains(string(j.Output), `"to":1.35`)
+	}
+	if !phrases {
+		t.Error("the sound step doesn't say where the line went")
 	}
 	slices.Reverse(tk)
 	if f := tk[0].Findings; tk[0].Status != domain.TakeRejected || len(f) != 1 || f[0].Code != "F-WORDS" || f[0].Source != "checker" {

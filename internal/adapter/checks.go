@@ -108,6 +108,50 @@ func (Checks) Measure(ctx context.Context, m domain.Model, r MeasureRequest) (ou
 	return
 }
 
+// Phrase is a stretch of recorded speech and where the lips in the picture say it. Off means that the mouth stays
+// closed and nothing near fits.
+type Phrase struct {
+	Start float64 `json:"start"`
+	End   float64 `json:"end"`
+	To    float64 `json:"to"`
+	Off   bool    `json:"off"`
+}
+
+// Lips compares recorded lines with the mouths in a video. cuts are the times at which the picture changes.
+func (Checks) Lips(ctx context.Context, m domain.Model, video, speech Blob, cuts []float64) ([]Phrase, error) {
+	ctx, stop := context.WithTimeout(ctx, time.Duration(optFloat(m, "timeout_s", 600))*time.Second)
+	defer stop()
+	spec, err := json.Marshal(map[string]any{"cuts": cuts})
+	if err != nil {
+		return nil, err
+	}
+	var body bytes.Buffer
+	w := multipart.NewWriter(&body)
+	for _, x := range []struct {
+		name string
+		data []byte
+	}{{"video", video.Data}, {"speech", speech.Data}, {"spec", spec}} {
+		f, e := w.CreateFormFile(x.name, x.name)
+		if e == nil {
+			_, e = f.Write(x.data)
+		}
+		err = errors.Join(err, e)
+	}
+	if err = errors.Join(err, w.Close()); err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, "POST", m.BaseURL+"/lips", &body)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", w.FormDataContentType())
+	var out struct {
+		Phrases []Phrase `json:"phrases"`
+	}
+	err = send(req, m, &out)
+	return out.Phrases, err
+}
+
 func (Checks) Test(ctx context.Context, m domain.Model) (string, error) {
 	var out struct {
 		OK     bool     `json:"ok"`

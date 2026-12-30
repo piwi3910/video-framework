@@ -1,4 +1,4 @@
-"""HTTP service: POST /check measures one take, GET /health says that it is ready."""
+"""HTTP service: POST /check measures one take, POST /lips fits recorded lines to its mouths, GET /health says that it is ready."""
 import argparse
 import json
 import logging
@@ -15,7 +15,7 @@ import models
 from measure import Checker, Line, Person, Unreadable
 
 log = logging.getLogger("checks")
-FIELD = re.compile(r"video|spec|face_\d{1,2}_\d{1,2}|voice_\d{1,2}")
+FIELD = re.compile(r"video|spec|speech|face_\d{1,2}_\d{1,2}|voice_\d{1,2}")
 MAX_SPEC = 1 << 20
 
 
@@ -111,6 +111,15 @@ def read_spec(parts: dict[str, Path]) -> tuple[list[Person], list[Line], str]:
     return people, lines, language
 
 
+def read_cuts(parts: dict[str, Path]) -> list[float]:
+    if not {"video", "speech", "spec"} <= parts.keys() or parts["spec"].stat().st_size > MAX_SPEC:
+        raise BadRequest("Send a video, the speech and a spec.")
+    try:
+        return [float(x) for x in json.loads(parts["spec"].read_bytes()).get("cuts") or []]
+    except (ValueError, TypeError, AttributeError, RecursionError) as e:
+        raise BadRequest("The spec has the wrong shape.") from e
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version, sys_version = "checks", ""
     timeout = 60  # a stalled upload must not hold the lock
@@ -130,12 +139,12 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         if self.path == "/health":
-            self.answer(200, {"ok": True, "checks": ["faces", "words", "voice", "motion"]})
+            self.answer(200, {"ok": True, "checks": ["faces", "words", "voice", "motion", "lips"]})
         else:
             self.answer(404, {"error": "Not found."})
 
     def do_POST(self) -> None:
-        if self.path != "/check":
+        if self.path not in ("/check", "/lips"):
             return self.answer(404, {"error": "Not found."})
         try:
             length = int(self.headers.get("Content-Length", ""))
@@ -147,8 +156,12 @@ class Handler(BaseHTTPRequestHandler):
             # One at a time, uploads included: a check uses every core, and a queue of uploads would fill the disk.
             with self.one, tempfile.TemporaryDirectory(prefix="checks-") as d:
                 parts = receive(self.rfile, length, self.headers.get("Content-Type", ""), Path(d))
-                people, lines, language = read_spec(parts)
-                result = self.checker.check(parts["video"], people, lines, language)
+                if self.path == "/lips":
+                    cuts = read_cuts(parts)
+                    result = self.checker.fit(parts["video"], parts["speech"], cuts)
+                else:
+                    people, lines, language = read_spec(parts)
+                    result = self.checker.check(parts["video"], people, lines, language)
         except BadRequest as e:
             return self.answer(400, {"error": str(e)})
         except Unreadable as e:

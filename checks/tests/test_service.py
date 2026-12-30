@@ -27,6 +27,10 @@ class Stub:
         return {"measured": {}, "findings": []}
 
 
+    def fit(self, video, speech, cuts):
+        return {"phrases": [], "got": [speech.read_bytes().decode(), cuts]}
+
+
 @pytest.fixture
 def server():
     class H(Handler):
@@ -39,11 +43,11 @@ def server():
     s.server_close()
 
 
-def send(url, parts, kind="multipart/form-data; boundary=BOUND", end=b"--BOUND--\r\n"):
+def send(url, parts, kind="multipart/form-data; boundary=BOUND", end=b"--BOUND--\r\n", path="/check"):
     body = b"".join(b'--BOUND\r\nContent-Disposition: form-data; name="' + k.encode() + b'"; filename="../../etc/x"\r\nContent-Type: a/b\r\n\r\n' + v + b"\r\n" for k, v in parts) + end
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
-        with opener.open(urllib.request.Request(url + "/check", body, {"Content-Type": kind})) as r:
+        with opener.open(urllib.request.Request(url + path, body, {"Content-Type": kind})) as r:
             return r.status, json.load(r)
     except urllib.error.HTTPError as e:
         return e.code, json.load(e)
@@ -92,3 +96,11 @@ def test_a_wrong_checksum_is_refused(tmp_path, monkeypatch):
     assert not [p for p in (tmp_path / "out").rglob("*") if p.is_file()]
     monkeypatch.setattr(models, "FILES", {"a/m.onnx": (src.as_uri(), good)})
     assert (models.fetch(tmp_path / "out") / "a/m.onnx").read_bytes() == b"model"
+
+
+def test_lips(server):
+    url, _ = server
+    parts = [("video", b"v"), ("speech", b"s"), ("spec", b'{"cuts": [0, 4]}')]
+    assert send(url, parts, path="/lips") == (200, {"phrases": [], "got": ["s", [0.0, 4.0]]})
+    assert send(url, parts[:1], path="/lips")[0] == 400
+    assert send(url, parts[:2] + [("spec", b'{"cuts": ["x"]}')], path="/lips")[0] == 400

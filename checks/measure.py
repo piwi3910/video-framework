@@ -191,11 +191,24 @@ def word_times(heard: list[Word], seconds: float) -> list[dict]:
     return out
 
 
+def video_fps(info: dict) -> float:
+    v = next((s for s in info["streams"] if s.get("codec_type") == "video"), None)
+    if not v:
+        raise Unreadable("The file has no picture.")
+    if v["width"] * v["height"] > MAX_PIXELS or float(info.get("format", {}).get("duration", 0)) > MAX_SECONDS:
+        raise Unreadable(f"The video is too large. The limit is {MAX_SECONDS} s at 4K.")
+    num, den = map(int, v.get("avg_frame_rate", "0/0").split("/"))
+    return num / den if num and den else 24.0
+
+
 class Checker:
     def __init__(self, folder: Path) -> None:
         import sherpa_onnx
         from faster_whisper import WhisperModel
 
+        from lips import Lips
+
+        self.lips = Lips(folder)
         self.detector = cv2.FaceDetectorYN.create(str(folder / models.YUNET), "", (320, 320), 0.8)
         self.recogniser = cv2.FaceRecognizerSF.create(str(folder / models.SFACE), "")
         cfg = sherpa_onnx.SpeakerEmbeddingExtractorConfig(model=str(folder / models.SPEAKER), num_threads=min(4, os.cpu_count() or 1))
@@ -281,16 +294,12 @@ class Checker:
                 out.append(finding("F-VOICE", "fail" if bad else "warn", f"The voice{where} {'does not match' if bad else 'may not match'} the sample of {p.name}: likeness {score:.2f}, {VOICE_WARN} or more is a match."))
         return rows, out
 
+    def fit(self, video: Path, speech: Path, cuts: list[float]) -> dict:
+        return self.lips.fit(video, speech, cuts)
+
     def check(self, video: Path, people: list[Person], lines: list[Line], language: str) -> dict:
         began = time.monotonic()
-        info = probe(video)
-        v = next((s for s in info["streams"] if s.get("codec_type") == "video"), None)
-        if not v:
-            raise Unreadable("The file has no picture.")
-        if v["width"] * v["height"] > MAX_PIXELS or float(info.get("format", {}).get("duration", 0)) > MAX_SECONDS:
-            raise Unreadable(f"The video is too large. The limit is {MAX_SECONDS} s at 4K.")
-        num, den = map(int, v.get("avg_frame_rate", "0/0").split("/"))
-        fps = num / den if num and den else 24.0
+        fps = video_fps(probe(video))
 
         motion, faces, n = Motion(), Faces(people, [self.face_refs(p.faces) for p in people]), 0
         for im in frames(video):

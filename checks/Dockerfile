@@ -6,7 +6,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 # On its own layer, so a code change doesn't download 1 GB again.
 COPY models.py .
 RUN python models.py /models
-COPY words.py measure.py service.py ./
+COPY words.py measure.py lips.py service.py ./
 RUN useradd --system --no-create-home checks
 USER checks
 ENV CHECKS_MODELS=/models PYTHONUNBUFFERED=1

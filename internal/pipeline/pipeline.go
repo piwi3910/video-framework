@@ -890,7 +890,11 @@ func (p *Pipeline) decide(ctx context.Context, r queue.Run) (res queue.Result, e
 	var v Review
 	var rl ruleOutput
 	var m adapter.Measurement
-	err = p.S.Do(ctx, func(t *store.T) error {
+	var words []adapter.Phrase
+	err = p.S.Do(ctx, func(t *store.T) (err error) {
+		if words, err = placed(t, l.take.ID); err != nil {
+			return
+		}
 		for _, d := range r.Job.DependsOn {
 			j, err := t.Job(d)
 			if err != nil {
@@ -913,6 +917,11 @@ func (p *Pipeline) decide(ctx context.Context, r queue.Run) (res queue.Result, e
 	}
 	if n := len(l.take.Spec.Cuts); n > 0 {
 		m = plannedCuts(m, n-1)
+	}
+	for _, w := range words {
+		if w.Off {
+			m.Findings = append(m.Findings, domain.Finding{Code: "F-LIPS", Severity: domain.SeverityFail, Detail: fmt.Sprintf("Words are heard from %.1f to %.1f s, but the mouth stays closed.", w.To, w.To+w.End-w.Start)})
+		}
 	}
 	m, murmur := soundSpeaks(m, l.take)
 	find := Judge(people, v, rl, m)

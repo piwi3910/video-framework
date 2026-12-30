@@ -13,11 +13,13 @@ SMALL = f"{HF}/faster-whisper-small/resolve/536b0662742c02347bc0e980a01041f333bc
 SMALL_EN = f"{HF}/faster-whisper-small.en/resolve/d1d751a5f8271d482d14ca55d9e2deeebbae577f"
 
 YUNET, SFACE, SPEAKER = "yunet.onnx", "sface.onnx", "wespeaker-resnet34-lm.onnx"
+FACEMARKS = "face_landmarker.task"
 WHISPER, WHISPER_EN = "whisper-small", "whisper-small.en"
 
 FILES = {
     YUNET: (f"{ZOO}/face_detection_yunet/face_detection_yunet_2023mar.onnx", "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4"),
     SFACE: (f"{ZOO}/face_recognition_sface/face_recognition_sface_2021dec.onnx", "0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79"),
+    FACEMARKS: ("https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task", "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff"),
     # The release tag really is spelled this way.
     SPEAKER: ("https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/wespeaker_en_voxceleb_resnet34_LM.onnx", "ce2c5db3fb2c438f1d58de35577c951bc27ea0d41ef74968de4a480a1a59e39b"),
     f"{WHISPER}/config.json": (f"{SMALL}/config.json", "b55496ac7940a7ae47d2c01eab40edfd8701feec1229d9cce3b40014383fb828"),

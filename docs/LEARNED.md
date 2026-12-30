@@ -36,3 +36,4 @@ Read: minimax-h3.com, buzzy.now, fal.ai and mage.space. They agree with the six 
 
 - The plain wall of reference photos turned up in close-ups. Now the prompt says that it isn't used and where everything happens, and each cut names what is behind the person and where the light comes from.
 - The writer's second look at a defect knows the props. Without that it threw away good takes with a thin wand.
+- After a pause in a recording, H3 can speak the next words up to a second late. When the sound model "mumbles" outside the lines, that is often where the lips are. Every phrase is now compared with the mouth and moved to it.

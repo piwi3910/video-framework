@@ -67,7 +67,8 @@ func phrasesOf(t *store.T, k domain.Take) (out []phrase, missing string, err err
 		for _, l := range voice.Lines {
 			out = append(out, l.phrases()...)
 		}
-		return
+		ps, err := placed(t, k.ID)
+		return moveCaptions(out, ps), "", err
 	}
 	var check struct {
 		Measured struct {

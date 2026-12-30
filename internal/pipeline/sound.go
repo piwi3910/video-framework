@@ -123,13 +123,18 @@ func (p *Pipeline) sound(ctx context.Context, r queue.Run) (res queue.Result, er
 	}
 	var said struct {
 		Lines []spokenLine `json:"lines"`
+		Cuts  []float64    `json:"cuts"`
 	}
+	var words []adapter.Phrase
 	if l.take.Voice != nil {
 		var b json.RawMessage
 		if err = p.S.Do(ctx, func(t *store.T) (err error) { b, err = t.StepOutput(l.take.ID, "voice"); return }); err != nil {
 			return
 		}
 		if err = json.Unmarshal(b, &said); err != nil {
+			return
+		}
+		if words, err = p.lips(ctx, l, said.Cuts); err != nil {
 			return
 		}
 	}
@@ -176,8 +181,13 @@ func (p *Pipeline) sound(ctx context.Context, r queue.Run) (res queue.Result, er
 		return
 	}
 	spans := make([]span, 0, len(said.Lines))
-	for _, x := range said.Lines {
-		spans = append(spans, span{x.Start - hushBefore, x.End + hushAfter})
+	for _, x := range words {
+		spans = append(spans, span{x.To - hushBefore, x.To + x.End - x.Start + hushAfter})
+	}
+	if len(words) == 0 {
+		for _, x := range said.Lines {
+			spans = append(spans, span{x.Start - hushBefore, x.End + hushAfter})
+		}
 	}
 	if r.Job.Type == "resound" {
 		more, err := p.murmurs(ctx, l.take.ID, spans)
@@ -208,7 +218,13 @@ func (p *Pipeline) sound(ctx context.Context, r queue.Run) (res queue.Result, er
 	args := []string{"-v", "error", "-nostdin", "-y", "-protocol_whitelist", "file", "-i", "file:" + room}
 	filter := fmt.Sprintf("[0:a:0]volume=%.2fdB", gain)
 	if l.take.Voice != nil {
-		args = append(args, "-i", "file:"+p.S.Abs(*l.take.Voice))
+		voice := p.S.Abs(*l.take.Voice)
+		if moved(words) {
+			if voice, err = moveVoice(ctx, dir, voice, words, was.frames); err != nil {
+				return res, fmt.Errorf("move the lines to the lips: %w", err)
+			}
+		}
+		args = append(args, "-i", "file:"+voice)
 		filter += "[room];[1:a:0]aformat=sample_fmts=fltp:channel_layouts=stereo[voice];[voice][room]amix=inputs=2:normalize=0:duration=longest"
 	}
 	// The limiter only acts on a sudden loud noise.
@@ -259,7 +275,7 @@ func (p *Pipeline) sound(ctx context.Context, r queue.Run) (res queue.Result, er
 		}
 		up = &f
 	}
-	return queue.Result{Output: map[string]any{"file": snd.Name, "lufs": m.I, "gain_db": round3(gain)}, Discard: drop, Apply: func(t *store.T) error {
+	return queue.Result{Output: map[string]any{"file": snd.Name, "lufs": m.I, "gain_db": round3(gain), "phrases": words}, Discard: drop, Apply: func(t *store.T) error {
 		k, err := t.Take(l.take.ID)
 		if err != nil {
 			return err
