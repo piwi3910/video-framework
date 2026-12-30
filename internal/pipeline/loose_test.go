@@ -23,3 +23,17 @@ func TestOddOnes(t *testing.T) {
 		t.Errorf("two views prove nothing: %+v", got)
 	}
 }
+
+func TestCandidates(t *testing.T) {
+	type thing = struct {
+		Thing string `json:"thing"`
+		On    string `json:"on"`
+		Look  string `json:"look"`
+	}
+	c, pot := thing{"candle", "table", "tall"}, thing{"Pot", "the table", "clay"}
+	vs := []view{{Tops: []string{"table"}, Things: []thing{c}}, {Tops: []string{"floor"}}, {Tops: []string{"the table"}, Things: []thing{c}}, {Tops: []string{"table"}, Things: []thing{c, pot, c}}}
+	got := candidates(vs)
+	if len(got) != 2 || got[0].Thing != "pot" || len(got[0].Views) != 3 || got[1].Thing != "second candle" {
+		t.Errorf("%+v", got)
+	}
+}

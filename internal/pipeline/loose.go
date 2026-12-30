@@ -50,6 +50,11 @@ func (p *Pipeline) loose(ctx context.Context, l loaded, vs []view) ([]Break, err
 			return nil, err
 		}
 		vs[i].Tops, vs[i].Things = got.Tops, got.Things
+		for _, x := range got.Things { // it names the candle on the table and forgets the table
+			if on := plain(x.On); on != "" && !slices.ContainsFunc(vs[i].Tops, func(t string) bool { return plain(t) == on }) {
+				vs[i].Tops = append(vs[i].Tops, on)
+			}
+		}
 	}
 	out := []Break{}
 	seen := map[string]bool{}
@@ -80,30 +85,31 @@ func (p *Pipeline) loose(ctx context.Context, l loaded, vs []view) ([]Break, err
 }
 
 func (p *Pipeline) looseIn(ctx context.Context, l loaded, vs []view) ([]Break, error) {
-	some := false
-	var q strings.Builder
-	for i, v := range vs {
-		fmt.Fprintf(&q, "Picture %d. Text: %s\nsurfaces: %s\nthings:", i+1, v.framing, strings.Join(v.Tops, ", "))
-		for _, x := range v.Things {
-			some = true
-			fmt.Fprintf(&q, " %s on the %s (%s);", x.Thing, x.On, x.Look)
+	odd := []oddThing{}
+	for _, o := range candidates(vs) {
+		if len(odd) == looseMost {
+			break
 		}
-		q.WriteString("\n")
-	}
-	if !some || len(vs) < 3 { // two views don't tell which one is right
-		return nil, nil
+		var q strings.Builder
+		for i, v := range vs {
+			fmt.Fprintf(&q, "%d. %s\n", i+1, v.framing)
+		}
+		s := typ("string")
+		got, err := chat[struct {
+			Quote string `json:"quote"`
+			Named string `json:"named"`
+		}](ctx, l, adapter.ChatRequest{User: fmt.Sprintf("The texts of the cuts of a film that play in one place:\n%s\nIn a picture somebody noted this on the %s: %s (%s).\nquote: the words of the texts that name this thing, also under another name, or \"none\". named: \"yes\" when a text names it, \"part\" when it is a part of something that a text names, such as the holder of a candle, \"no\" when no text does. A second thing of a kind of which the texts only know one isn't named.", q.String(), o.Surface, article(o.Thing), o.Look),
+			Schema: inOrder{{"quote", s}, {"named", enum("yes", "part", "no")}}})
+		if err != nil {
+			return nil, err
+		}
+		if got.Named == "no" {
+			odd = append(odd, o)
+		}
 	}
 	s := typ("string")
-	got, err := chat[struct {
-		Odd []oddThing `json:"odd"`
-	}](ctx, l, adapter.ChatRequest{User: "Pictures of one place in a film, in playing order, each with its text and with the surfaces and loose things that somebody noted.\n\n" + q.String() +
-		"\nList the things that stand or lie on a surface in some pictures and that no text names. The same thing can have another name in another picture. A thing that a text names, with any word, doesn't belong in the list, also when it is noted in a picture whose own text doesn't name it. thing: the plainest name. look: how to recognise it, in a few words, and how it differs from a thing of the same kind that the texts name. surface: on what it stands. views: the numbers of all pictures in which a part of that same surface can be seen, with or without the thing.",
-		Schema: inOrder{{"odd", arr(inOrder{{"thing", s}, {"look", s}, {"surface", s}, {"views", arr(typ("integer"))}})}}})
-	if err != nil {
-		return nil, err
-	}
 	out := []Break{}
-	for _, o := range got.Odd[:min(looseMost, len(got.Odd))] {
+	for _, o := range odd {
 		with, without := []int{}, []int{}
 		slices.Sort(o.Views)
 		for _, n := range slices.Compact(o.Views) {
@@ -114,7 +120,7 @@ func (p *Pipeline) looseIn(ctx context.Context, l loaded, vs []view) ([]Break, e
 				Surface string `json:"surface"`
 				On      string `json:"on_it"`
 				There   string `json:"there"`
-			}](ctx, l, adapter.ChatRequest{Images: []adapter.Blob{vs[n-1].big}, User: fmt.Sprintf("Look at the %s in this picture. First say how much of it can be seen. Then name what stands or lies on it. Then answer: is there %s (%s) on it? \"yes\", \"no\", or \"cannot_tell\" when hardly anything of the %s can be seen or it is too dark.", o.Surface, article(o.Thing), o.Look, o.Surface),
+			}](ctx, l, adapter.ChatRequest{Images: []adapter.Blob{vs[n-1].big}, User: fmt.Sprintf("Look at the %s in this picture. First say how much of it can be seen. Then name what stands or lies on it. Then answer: is there %s on it? It would look like this: %s. \"yes\", \"no\", or \"cannot_tell\" when hardly anything of the %s can be seen or it is too dark.", o.Surface, article(o.Thing), o.Look, o.Surface),
 				Schema: inOrder{{"surface", s}, {"on_it", s}, {"there", enum("yes", "no", "cannot_tell")}}})
 			if err != nil {
 				return nil, err
@@ -129,6 +135,52 @@ func (p *Pipeline) looseIn(ctx context.Context, l loaded, vs []view) ([]Break, e
 		out = append(out, oddOnes(vs, o, with, without)...)
 	}
 	return out, nil
+}
+
+// candidates lists every kind of thing that is noted in some views and not in others where its surface can be seen.
+func candidates(vs []view) []oddThing {
+	out := []oddThing{}
+	for _, v := range vs {
+		count := map[string]int{}
+		for _, x := range v.Things {
+			name, on := plain(x.Thing), plain(x.On)
+			if count[name]++; count[name] > 1 {
+				name = "second " + name
+			}
+			if name == "" || slices.ContainsFunc(out, func(o oddThing) bool { return o.Thing == name && o.Surface == on }) {
+				continue
+			}
+			o := oddThing{Thing: name, Look: x.Look, Surface: on}
+			has := 0
+			for i, w := range vs {
+				if !slices.ContainsFunc(w.Tops, func(t string) bool { return plain(t) == on }) {
+					continue
+				}
+				o.Views = append(o.Views, i+1)
+				n := 0
+				for _, y := range w.Things {
+					if plain(y.Thing) == strings.TrimPrefix(name, "second ") {
+						n++
+					}
+				}
+				if n > 1 || n == 1 && !strings.HasPrefix(name, "second ") {
+					has++
+				}
+			}
+			if len(o.Views) >= 3 && has < len(o.Views) {
+				out = append(out, o)
+			}
+		}
+	}
+	return out
+}
+
+func plain(s string) string {
+	s = strings.ToLower(strings.TrimSpace(s))
+	for _, a := range []string{"a ", "an ", "the "} {
+		s = strings.TrimPrefix(s, a)
+	}
+	return s
 }
 
 // oddOnes says which shots have to change: those of the smaller side. One view against one other proves nothing.
