@@ -1,10 +1,13 @@
 package pipeline
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
+	"image/color"
 	"math"
 	"os"
 	"path/filepath"
@@ -29,14 +32,15 @@ const (
 type Miss struct {
 	Planned  string `json:"planned"`
 	Seen     string `json:"seen"`
-	Kind     string `json:"kind"` // action | light | look
-	Serious  bool   `json:"serious"`
+	Kind     string `json:"kind"`     // action | light | look
+	Weight   string `json:"weight"`   // story | small
 	Cut      int    `json:"cut"`      // from 1; 0 in a shot without cuts
 	Repeated bool   `json:"repeated"` // a second look says the same
 }
 type Watch struct {
-	Seen   []string `json:"seen"` // per cut
-	Misses []Miss   `json:"misses"`
+	Seen   []string  `json:"seen"`  // per cut
+	Light  []float64 `json:"light"` // how bright each cut is, from 0 to 100
+	Misses []Miss    `json:"misses"`
 }
 
 // framesBetween takes n stills, evenly spread over a part of a video.
@@ -103,13 +107,14 @@ func (p *Pipeline) cutTimes(ctx context.Context, k domain.Take) ([]float64, erro
 
 const (
 	watchSee = "You see frames of one uncut piece of film, in order. Say in three to six plain sentences what happens in it. Name every hand you see and what it does, everything that is picked up, put down, held, opened or closed, where people look, and what differs between the first and the last frame. Then say where the light comes from, and whether it looks like day or night. Describe only what is in the frames."
-	watchAsk = `You compare film with its plan, like a script supervisor on set. You see frames of one uncut piece, in order.
+	watchAsk = `You compare film with its plan, like a script supervisor on set. You see frames of one uncut piece, in order. They are half a second apart, and the piece is part of a longer shot.
 List under misses what the plan says and these frames don't show, or show otherwise:
-- kind "action": something a person does or something that happens to a thing. An action that happens in part, or a bit differently, is fine as long as the viewer understands it. The frames are half a second apart, so a blink, a swallow, a breath or a trembling can be missing in them: never list those.
+- kind "action": something a person does or something that happens to a thing.
 - kind "light": the time of day, or which light source is the main one, is clearly another than planned. Only say this when the plan names it.
 - kind "look": clothes, hair or things clearly differ from the plan.
-serious is true only when a viewer would misunderstand the story or notice a mistake at once.
-Never list feelings, sounds, camera moves, framing or taste. When everything important is there, misses is empty.`
+weight is "story" only when the rest of the shot builds on it: who comes in or leaves, who takes, gives, holds or puts down an important thing, what opens, closes, breaks, lights up or goes out, who touches whom.
+weight is "small" for everything else: sitting or standing, how fast, how carefully, with which hand, in which direction, where eyes look, a blink, a swallow, a sigh, a trembling, and everything that may happen outside the frame. An action that happens in part or a bit differently is small too, as long as its result is there.
+Never list feelings, sounds, camera moves, framing or taste. When everything is there, misses is empty.`
 )
 
 func (p *Pipeline) watch(ctx context.Context, r queue.Run) (res queue.Result, err error) {
@@ -146,23 +151,20 @@ func (p *Pipeline) watch(ctx context.Context, r queue.Run) (res queue.Result, er
 			return res, err
 		}
 		out.Seen = append(out.Seen, seen.Seen)
-		ask := func(more string) ([]Miss, error) {
-			got, err := chat[struct {
-				Misses []Miss `json:"misses"`
-			}](ctx, ll, adapter.ChatRequest{Images: fr, User: fmt.Sprintf("%s\n\nThe plan:\npicture: %s\naction: %s\n\nSomebody who didn't know the plan saw this:\n%s%s", watchAsk, c.Framing, c.Action, seen.Seen, more),
-				Schema: inOrder{{"misses", arr(inOrder{{"planned", s}, {"seen", s}, {"kind", enum("action", "light", "look")}, {"serious", typ("boolean")}})}}})
-			return got.Misses, err
-		}
-		ms, err := ask("")
+		out.Light = append(out.Light, brightness(fr))
+		got, err := chat[struct {
+			Misses []Miss `json:"misses"`
+		}](ctx, ll, adapter.ChatRequest{Images: fr, User: fmt.Sprintf("%s\n\nThe whole shot: %s\n\nThe plan of this piece:\npicture: %s\naction: %s\n\nSomebody who didn't know the plan saw this:\n%s", watchAsk, l.take.Spec.Action, c.Framing, c.Action, seen.Seen),
+			Schema: inOrder{{"misses", arr(inOrder{{"planned", s}, {"seen", s}, {"kind", enum("action", "light", "look")}, {"weight", enum("story", "small")}})}}})
 		if err != nil {
 			return res, err
 		}
-		for _, m := range ms {
+		for _, m := range got.Misses {
 			m.Cut = 0
 			if len(l.take.Spec.Cuts) > 0 {
 				m.Cut = i + 1
 			}
-			if m.Serious { // a second, separate look at this one thing
+			if m.Weight == "story" { // a second, separate look at this one thing
 				m.Repeated, err = p.lookAgain(ctx, ll, fr, m)
 				if err != nil {
 					return res, err
@@ -186,12 +188,35 @@ func (p *Pipeline) lookAgain(ctx context.Context, l loaded, fr []adapter.Blob, m
 	return x.Shown == "no", err
 }
 
+// brightness is how bright pictures are on average, from 0 to 100. A model asked whether shots fit together didn't
+// notice that one was lit like day. In the same film, neighbours that fit differed by 3 to 7, and this one by 12.
+func brightness(bs []adapter.Blob) float64 {
+	sum, n := 0.0, 0.0
+	for _, b := range bs {
+		img, _, err := image.Decode(bytes.NewReader(b.Data))
+		if err != nil {
+			continue
+		}
+		r := img.Bounds()
+		for y := r.Min.Y; y < r.Max.Y; y += 4 {
+			for x := r.Min.X; x < r.Max.X; x += 4 {
+				g := color.GrayModel.Convert(img.At(x, y)).(color.Gray)
+				sum, n = sum+float64(g.Y)/2.55, n+1
+			}
+		}
+	}
+	if n == 0 {
+		return 0
+	}
+	return math.Round(sum/n*10) / 10
+}
+
 // watched turns the misses into findings.
 func watched(w Watch) []domain.Finding {
 	out := []domain.Finding{}
 	for _, m := range w.Misses {
 		sev, where := domain.SeverityWarn, ""
-		if m.Serious && m.Repeated {
+		if m.Weight == "story" && m.Repeated && m.Kind != "light" {
 			sev = domain.SeverityFail
 		}
 		if m.Cut > 0 {

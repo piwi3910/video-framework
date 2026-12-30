@@ -136,6 +136,7 @@ func (p *Pipeline) continuity(ctx context.Context, r queue.Run) (res queue.Resul
 		return
 	}
 	pics := []still{}
+	light := make([]float64, len(es)) // how bright each shot is
 	for n, e := range es {
 		if e.take.Media == nil {
 			return res, queue.Permanent{Err: fmt.Errorf("the take of %q has no video any more", e.shot.Title)}
@@ -145,6 +146,11 @@ func (p *Pipeline) continuity(ctx context.Context, r queue.Run) (res queue.Resul
 			return res, err
 		}
 		for i := range len(at) - 1 {
+			some, err := p.framesBetween(ctx, *e.take.Media, at[i]+0.05, at[i+1]-0.05, 4, 128)
+			if err != nil {
+				return res, err
+			}
+			light[n] += brightness(some) * (at[i+1] - at[i]) / at[len(at)-1]
 			mid := (at[i] + at[i+1]) / 2
 			b, err := p.framesBetween(ctx, *e.take.Media, mid, mid+0.2, 1, groupWidth)
 			if err != nil {
@@ -206,7 +212,61 @@ func (p *Pipeline) continuity(ctx context.Context, r queue.Run) (res queue.Resul
 		}
 		r.Progress(float64(min(from+groupMost, len(es)))/float64(len(es)), "")
 	}
-	return queue.Result{Output: map[string]any{"breaks": out}}, nil
+	for n := 1; n < len(es); n++ {
+		if d := light[n] - light[n-1]; d < lightJump && d > -lightJump {
+			continue
+		}
+		odd, err := p.wrongLight(ctx, l, pics, n, light)
+		if err != nil {
+			return res, err
+		}
+		if odd < 0 {
+			continue // the story explains it
+		}
+		other := 2*n - 1 - odd
+		how := "brighter"
+		if light[odd] < light[other] {
+			how = "darker"
+		}
+		same := func(o Break) bool { return o.Shot == es[odd].shot.ID && o.Kind == "light" }
+		out = append(slices.DeleteFunc(out, same), Break{Shot: es[odd].shot.ID, Other: es[other].shot.ID, Kind: "light", Sure: true,
+			Problem: fmt.Sprintf("It is much %s than %q next to it: %.0f against %.0f of 100.", how, es[other].shot.Title, light[odd], light[other]),
+			Should:  fmt.Sprintf("As bright as %q, with the light that its own text names.", es[other].shot.Title)})
+	}
+	return queue.Result{Output: map[string]any{"breaks": out, "light": light}}, nil
+}
+
+// lightJump is how much brighter one shot may be than the next, in percent. In our own film the shots that fit
+// differed by at most 8, and one that was lit like day in the middle of the night by 13.
+const lightJump = 9.5
+
+// wrongLight finds out which of two shots has other light than its text says: n-1, n, or -1 for neither.
+func (p *Pipeline) wrongLight(ctx context.Context, l loaded, pics []still, n int, light []float64) (int, error) {
+	images, q, count := []adapter.Blob{}, strings.Builder{}, 0
+	for side, k := range []int{n - 1, n} {
+		fmt.Fprintf(&q, "\nShot %s, brightness %.0f of 100:\n", []string{"A", "B"}[side], light[k])
+		for _, x := range pics {
+			if x.position == k {
+				count++
+				fmt.Fprintf(&q, "Picture %d: %s\n", count, x.framing)
+				images = append(images, x.blob)
+			}
+		}
+	}
+	a, err := chat[struct {
+		A   string `json:"light_in_a"`
+		B   string `json:"light_in_b"`
+		Odd string `json:"wrong"`
+	}](ctx, l, adapter.ChatRequest{Images: images, User: "Two shots that follow each other in a film. A measurement says that one is much brighter than the other." + q.String() +
+		"\nSay what lights each shot in its pictures, and what its text says should light it. Then say which shot has another light than its own text asks for: A, B, or neither when the text explains the difference, for example because a flame goes out or somebody goes outside.",
+		Schema: inOrder{{"light_in_a", typ("string")}, {"light_in_b", typ("string")}, {"wrong", enum("A", "B", "neither")}}})
+	switch a.Odd {
+	case "A":
+		return n - 1, err
+	case "B":
+		return n, err
+	}
+	return -1, err
 }
 
 var sideAsk = map[string]string{

@@ -143,10 +143,10 @@ func practiceWatch(m domain.Model, r ChatRequest) (any, bool) {
 	switch {
 	case strings.Contains(r.User, "one uncut piece of film"):
 		return map[string]any{"seen": "A woman looks up."}, true
-	case strings.Contains(r.User, "\nThe plan:\n"):
+	case strings.Contains(r.User, "\nThe plan of this piece:\n"):
 		ms := []any{}
 		if miss != "" && strings.Contains(r.User, miss) && !strings.Contains(r.User, "clearly") {
-			ms = append(ms, map[string]any{"planned": miss, "seen": "nothing of it", "kind": "action", "serious": true})
+			ms = append(ms, map[string]any{"planned": miss, "seen": "nothing of it", "kind": "action", "weight": "story"})
 		}
 		return map[string]any{"misses": ms}, true
 	case strings.Contains(r.User, "Then answer: would a viewer understand"):
