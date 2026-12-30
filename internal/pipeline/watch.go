@@ -322,7 +322,7 @@ func (p *Pipeline) facts(ctx context.Context, l loaded, fr []adapter.Blob, fs []
 
 // The model is told to leave these out and lists them anyway. No film is made again for them.
 var (
-	trivial = regexp.MustCompile(`(?i)\b((right|left|other) hand|(right|left) side|side of the frame|mouth|lips|gaze|looks?|looking|eyes?|faces|facing|heads?|chin|shoulders?|expression|points (at|to|toward|towards|away)|pointing|stands?|standing|sits?|sitting|light|lighting|candlelight)\b`)
+	trivial = regexp.MustCompile(`(?i)\b((right|left|other) hand|(right|left) side|side of the frame|mouth|lips|gaze|looks?|looking|eyes?|faces?|facing|direction|heads?|chin|shoulders?|expression|points (at|to|toward|towards|away)|pointing|stands?|standing|sits?|sitting|light|lighting|candlelight)\b`)
 	glance  = regexp.MustCompile(`(?i)\b(heads?|eyes?|gaze|looks? (up|down|at|to|toward|towards|away|back)|glances?)\b`)
 	unseen  = regexp.MustCompile(`(?i)\b(not visible|no \w+( \w+){0,4} (is )?visible|isn't visible|out of (the )?(frame|picture)|outside the (frame|picture))\b`)
 )
