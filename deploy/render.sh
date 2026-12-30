@@ -16,7 +16,7 @@ cd /studio
     touch venv/.ready
   fi ) 9>/studio/tmp/build.lock
 export TORCH_BLAS_PREFER_HIPBLASLT=1
-grep -qx "$HOSTNAME" /studio/deploy/text-bf16 2>/dev/null && export STUDIO_TEXT=bf16 # a trial, on the servers listed there
+export STUDIO_TEXT=bf16 # the prompt is read in 12 s instead of 283, and the pictures look the same
 venv/bin/python /studio/deploy/comfy_patches.py ComfyUI
 export MIOPEN_USER_DB_PATH=/studio/tmp/miopen-$n MIOPEN_CUSTOM_CACHE_DIR=/studio/tmp/miopen-$n # other kernels are compiled once, not at every start
 mkdir -p "$MIOPEN_USER_DB_PATH"
