@@ -40,8 +40,8 @@ func TestChecks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := MeasureRequest{Video: Blob{"video/mp4", []byte("film")}, Language: "English", Lines: []MeasureLine{{1, "Hi."}},
-		People: []MeasurePerson{{Name: "Ann"}, {Name: "Bea", Faces: []Blob{{"image/png", []byte("a")}, {"image/png", []byte("b")}}, Voice: &Blob{"audio/wav", []byte("v")}}}}
+	req := MeasureRequest{Video: Blob{Mime: "video/mp4", Data: []byte("film")}, Language: "English", Lines: []MeasureLine{{1, "Hi."}},
+		People: []MeasurePerson{{Name: "Ann"}, {Name: "Bea", Faces: []Blob{{Mime: "image/png", Data: []byte("a")}, {Mime: "image/png", Data: []byte("b")}}, Voice: &Blob{Mime: "audio/wav", Data: []byte("v")}}}}
 	out, err := a.Measure(t.Context(), m, req)
 	if err != nil || out.Measured["hard_cuts"] != 1.0 || len(out.Findings) != 1 || out.Findings[0].Code != "F-CUT" {
 		t.Fatalf("%v %+v", err, out)

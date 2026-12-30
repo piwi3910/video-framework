@@ -75,7 +75,7 @@ func TestComfyUIReferenceVideo(t *testing.T) {
 		}
 	}
 	req := MediaRequest{Kind: "video", Prompt: "hello", Width: 1344, Height: 768, Frames: 124, Seed: 9,
-		Images: []Blob{{"image/png", []byte("1")}, {"image/png", []byte("2")}}, Audio: []Blob{{"audio/flac", []byte("3")}}}
+		Images: []Blob{{Mime: "image/png", Data: []byte("1")}, {Mime: "image/png", Data: []byte("2")}}, Audio: []Blob{{Mime: "audio/flac", Data: []byte("3")}}}
 	b, err := ComfyUI{}.Media(t.Context(), m, req, "", p)
 	if err != nil || string(b.Data) != "video" || ext != "r1" {
 		t.Fatalf("%v %q %q", err, b.Data, ext)
@@ -107,7 +107,7 @@ func TestComfyUIReferenceVideo(t *testing.T) {
 	}
 	req.Images = make([]Blob, 10)
 	for i := range req.Images {
-		req.Images[i] = Blob{"image/png", []byte{byte(i)}}
+		req.Images[i] = Blob{Mime: "image/png", Data: []byte{byte(i)}}
 	}
 	if _, err := (ComfyUI{}).Media(t.Context(), m, req, "", p); err == nil || !strings.Contains(err.Error(), "at most 9") {
 		t.Fatal(err)
@@ -128,7 +128,7 @@ func TestOpenAI(t *testing.T) {
 	}))
 	defer srv.Close()
 	m := domain.Model{Name: "Q", BaseURL: srv.URL, Model: "q", Options: map[string]any{"api_key_env": "STUDIO_TEST_KEY", "request": map[string]any{"max_tokens": 10.0}}}
-	b, err := OpenAI{}.Chat(context.Background(), m, ChatRequest{System: "s", User: "u", Images: []Blob{{"image/png", []byte("x")}}, Schema: map[string]any{"type": "object"}})
+	b, err := OpenAI{}.Chat(context.Background(), m, ChatRequest{System: "s", User: "u", Images: []Blob{{Mime: "image/png", Data: []byte("x")}}, Schema: map[string]any{"type": "object"}})
 	if err != nil || string(b) != `{"a":1}` || got["max_tokens"] != 10.0 {
 		t.Fatalf("%v %s %v", err, b, got)
 	}

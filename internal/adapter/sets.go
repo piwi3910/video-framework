@@ -139,7 +139,7 @@ const practiceSet = `{"room":{"width":4,"depth":3.5,"height":2.6,"wall_color":"#
 // Set checks little and returns the practice picture, also for a clip.
 func (f Fake) Set(ctx context.Context, m domain.Model, r SetRequest) (Blob, error) {
 	if r.Action == SetSchema {
-		return Blob{"application/json", []byte(`{"type":"object"}`)}, nil
+		return Blob{Mime: "application/json", Data: []byte(`{"type":"object"}`)}, nil
 	}
 	c, err := (domain.ItemVersion{Set: r.Set}).SetCode()
 	if err != nil {
@@ -149,10 +149,10 @@ func (f Fake) Set(ctx context.Context, m domain.Model, r SetRequest) (Blob, erro
 		return Blob{}, domain.Bad("A set needs at least one camera and one mark.")
 	}
 	if r.Action == SetCheck {
-		return Blob{"application/json", []byte(`{"ok":true}`)}, nil
+		return Blob{Mime: "application/json", Data: []byte(`{"ok":true}`)}, nil
 	}
 	if r.Action == SetFit {
-		return Blob{"application/json", r.Set}, nil
+		return Blob{Mime: "application/json", Data: r.Set}, nil
 	}
 	return f.Media(ctx, m, MediaRequest{Prompt: fmt.Sprint(r.Camera, r.Actors), Width: r.Width, Height: r.Height}, "", nil)
 }

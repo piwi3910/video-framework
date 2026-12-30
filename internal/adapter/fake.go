@@ -189,15 +189,15 @@ func (f Fake) Media(ctx context.Context, m domain.Model, r MediaRequest, _ strin
 	}
 	switch r.Kind {
 	case "sound":
-		return Blob{"audio/wav", tone(float64(r.Frames) / 24)}, nil
+		return Blob{Mime: "audio/wav", Data: tone(float64(r.Frames) / 24)}, nil
 	case "upscale":
 		return r.Videos[0], nil
 	}
 	if r.Kind == "speech" {
-		return Blob{"audio/wav", tone(0.3 * float64(len(strings.Fields(r.Prompt))))}, nil
+		return Blob{Mime: "audio/wav", Data: tone(0.3 * float64(len(strings.Fields(r.Prompt))))}, nil
 	}
 	if r.Kind == "music" {
-		return Blob{"audio/wav", chords(r.Seconds, r.Seed)}, nil
+		return Blob{Mime: "audio/wav", Data: chords(r.Seconds, r.Seed)}, nil
 	}
 	h := fnv.New32a()
 	fmt.Fprint(h, r.Prompt, r.Seed)
@@ -225,7 +225,7 @@ func (f Fake) Media(ctx context.Context, m domain.Model, r MediaRequest, _ strin
 	if err := png.Encode(&b, img); err != nil {
 		return Blob{}, err
 	}
-	return Blob{"image/png", b.Bytes()}, nil
+	return Blob{Mime: "image/png", Data: b.Bytes()}, nil
 }
 
 // Measure finds nothing wrong, and reports no numbers because it measured nothing.

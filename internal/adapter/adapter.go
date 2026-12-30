@@ -19,8 +19,9 @@ import (
 )
 
 type Blob struct {
-	Mime string
-	Data []byte
+	Mime  string
+	Data  []byte
+	Minor bool // a reference that may be sent smaller: clothes, a prop, a place, a second view
 }
 
 type ChatRequest struct {
@@ -233,7 +234,7 @@ func (OpenAI) Media(ctx context.Context, m domain.Model, r MediaRequest, _ strin
 	if !bytes.HasPrefix(b, []byte("RIFF")) {
 		return Blob{}, fmt.Errorf("%s did not send a WAV file: %.200s", m.Name, b)
 	}
-	return Blob{"audio/wav", b}, nil
+	return Blob{Mime: "audio/wav", Data: b}, nil
 }
 
 func (OpenAI) Measure(context.Context, domain.Model, MeasureRequest) (Measurement, error) {

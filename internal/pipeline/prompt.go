@@ -25,6 +25,7 @@ type RefItem struct {
 type Prompt struct {
 	Text     string             `json:"prompt"`
 	Pictures []domain.AssetFile `json:"pictures"`
+	Minor    []bool             `json:"-"` // per picture: anything but the first picture of a person
 	Voices   []domain.AssetFile `json:"voices"`
 	LeftOut  []string           `json:"left_out"`
 	Warnings []domain.Finding   `json:"-"`
@@ -179,6 +180,7 @@ func BuildPrompt(p domain.Project, spec domain.ShotSpec, refs []RefItem) (out Pr
 	num := map[int][]string{}
 	for i := range visual {
 		for _, f := range pics[i] {
+			out.Minor = append(out.Minor, visual[i].Item.Kind != domain.KindCharacter || len(num[i]) > 0)
 			out.Pictures = append(out.Pictures, f)
 			num[i] = append(num[i], fmt.Sprintf("Picture %d", len(out.Pictures)))
 		}

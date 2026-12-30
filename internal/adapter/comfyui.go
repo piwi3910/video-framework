@@ -10,6 +10,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/url"
+	"os/exec"
 	"path"
 	"regexp"
 	"slices"
@@ -195,6 +196,20 @@ func defaultOf(raw any) (any, bool) {
 	return nil, false
 }
 
+// shrink makes a picture at most area pixels large. Every reference is read twice and then takes part in every step of
+// the render, at a cost that grows with its pixels: a wand on a plain wall costs as much as a face.
+func shrink(ctx context.Context, b Blob, area float64) (Blob, error) {
+	f := fmt.Sprintf("min(1,sqrt(%.0f/(iw*ih)))", area)
+	c := exec.CommandContext(ctx, "ffmpeg", "-v", "error", "-nostdin", "-i", "pipe:0", "-vf", fmt.Sprintf("scale='max(32,trunc(iw*%s))':'max(32,trunc(ih*%s))':flags=lanczos", f, f), "-frames:v", "1", "-c:v", "png", "-f", "image2pipe", "pipe:1")
+	c.Stdin = bytes.NewReader(b.Data)
+	var out, said bytes.Buffer
+	c.Stdout, c.Stderr = &out, &said
+	if err := c.Run(); err != nil {
+		return b, fmt.Errorf("make a reference smaller: %w: %.300s", err, said.Bytes())
+	}
+	return Blob{Mime: "image/png", Data: out.Bytes(), Minor: b.Minor}, nil
+}
+
 func (ComfyUI) upload(ctx context.Context, m domain.Model, b Blob) (string, error) {
 	ext := map[string]string{"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp", "audio/wav": ".wav", "audio/flac": ".flac", "audio/mpeg": ".mp3", "video/mp4": ".mp4"}[b.Mime]
 	if ext == "" {
@@ -251,6 +266,12 @@ func (c ComfyUI) Media(ctx context.Context, m domain.Model, r MediaRequest, resu
 		names := map[string][]string{}
 		for list, l := range map[string][]Blob{"images": r.Images, "audio": r.Audio, "videos": r.Videos} {
 			for _, b := range l {
+				if part := optFloat(m, "minor_refs", 1); list == "images" && b.Minor && part > 0 && part < 1 {
+					var err error
+					if b, err = shrink(ctx, b, part*float64(r.Width*r.Height)); err != nil {
+						return Blob{}, err
+					}
+				}
 				n, err := c.upload(ctx, m, b)
 				if err != nil {
 					return Blob{}, err

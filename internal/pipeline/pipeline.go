@@ -599,6 +599,9 @@ func (p *Pipeline) render(ctx context.Context, r queue.Run) (res queue.Result, e
 	if q.Images, err = p.blobs(pr.Pictures[:len(pr.Pictures)-pr.setPictures()]); err != nil {
 		return
 	}
+	for i := range q.Images {
+		q.Images[i].Minor = pr.Minor[i]
+	}
 	if err = p.addSet(ctx, r.Job, l.project, pr, &q); err != nil {
 		return
 	}
