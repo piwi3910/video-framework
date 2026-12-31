@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -56,13 +57,19 @@ func (p *Pipeline) Plates(t *store.T, itemID string, cameras []string, note stri
 		}
 	}
 	jobs := []domain.Job{}
+	master := code.Cameras[0].Name // the other views take their materials from this one
+	slices.SortStableFunc(cameras, func(a, b string) int { return cmp.Compare(btoi(a != master), btoi(b != master)) })
+	var after []string
 	for _, c := range cameras {
 		if !slices.ContainsFunc(code.Cameras, func(x struct{ Name string }) bool { return x.Name == c }) {
 			return nil, domain.Bad("The set of %s has no camera called %q.", i.Name, c)
 		}
-		j, err := t.Enqueue(store.NewJob{ProjectID: i.ProjectID, ItemID: itemID, Type: "plate", Agent: domain.RoleCasting, Title: fmt.Sprintf("Picture of %s: %s", i.Name, c), Priority: w.Priority, RunAfter: w.RunAfter, Input: plateInput{c, strings.TrimSpace(note)}})
+		j, err := t.Enqueue(store.NewJob{ProjectID: i.ProjectID, ItemID: itemID, Type: "plate", Agent: domain.RoleCasting, Title: fmt.Sprintf("Picture of %s: %s", i.Name, c), Priority: w.Priority, RunAfter: w.RunAfter, DependsOn: after, Input: plateInput{c, strings.TrimSpace(note)}})
 		if err != nil {
 			return nil, err
+		}
+		if c == master {
+			after = []string{j.ID}
 		}
 		jobs = append(jobs, j)
 	}
@@ -191,6 +198,8 @@ func platePrompt(names []string, looks, style, note string) string {
 
 // materials asks a text model what the things in view are made of. The description of the whole place would add
 // what the camera doesn't see.
+//
+// It is always asked about the whole set, so that every view of a wall gets the same stone.
 func (p *Pipeline) materials(ctx context.Context, i domain.LibraryItem, names []string) (string, error) {
 	var l loaded
 	err := p.S.Do(ctx, func(t *store.T) (err error) {
@@ -206,11 +215,22 @@ func (p *Pipeline) materials(ctx context.Context, i domain.LibraryItem, names []
 	if err != nil {
 		return "", err
 	}
+	var c roomCode
+	if err := json.Unmarshal(i.Latest.Set, &c); err != nil {
+		return "", err
+	}
+	all := []string{"walls", "floor", "ceiling"}
+	for _, o := range c.Openings {
+		all = append(all, o.Name)
+	}
+	for _, o := range c.Objects {
+		all = append(all, o.Name)
+	}
 	s, props := typ("string"), inOrder{}
-	for _, n := range append(slices.Clone(names), "daylight") {
+	for _, n := range append(slices.Clone(all), "daylight") {
 		props = append(props, field{n, s})
 	}
-	got, err := chat[map[string]string](ctx, l, adapter.ChatRequest{User: fmt.Sprintf("A place in a film: %s\n\nThe image model needs the surface of these things: %s. For each one write its material, colour and wear in 4 to 12 words, as a label on a sample of that material would. For a window: its frame, the pattern of its panes and the sky outside. Name nothing else that is in the place, no other object and no opening. daylight: the colour and strength of the daylight and the time of day, in up to 8 words.", i.Latest.Description, strings.Join(names, ", ")), Schema: props})
+	got, err := chat[map[string]string](ctx, l, adapter.ChatRequest{User: fmt.Sprintf("A place in a film: %s\n\nThe image model needs the surface of these things: %s. For each one write its material, colour and wear in 4 to 12 words, as a label on a sample of that material would. For a window: its frame, the pattern of its panes and the sky outside. Name nothing else that is in the place, no other object and no opening. daylight: the colour and strength of the daylight and the time of day, in up to 8 words.", i.Latest.Description, strings.Join(all, ", ")), Schema: props})
 	if err != nil {
 		return "", err
 	}
@@ -262,8 +282,19 @@ func (p *Pipeline) plate(ctx context.Context, r queue.Run) (res queue.Result, er
 	if err != nil {
 		return
 	}
+	code, err := i.Latest.SetCode()
+	if err != nil {
+		return
+	}
 	m := adapter.MediaRequest{Kind: "image", Prompt: platePrompt(names, looks, l.project.Style, in.Note), Width: q.Width * 3 / 2, Height: q.Height * 3 / 2, Seed: seed()}
-	if m.Images, err = p.blobs([]domain.AssetFile{plain}); err != nil {
+	files := []domain.AssetFile{plain}
+	if master := code.Cameras[0].Name; !strings.EqualFold(master, in.Camera) {
+		if f := plateOf(i.Latest, master); f != nil {
+			files = append(files, *f)
+			m.Prompt += " <Picture 1> is the render to change. <Picture 2> is a sample of the materials only: the same stone, wood, plaster, wear and colour of light. Its camera angle, windows, furniture and everything else in it stay out of the picture."
+		}
+	}
+	if m.Images, err = p.blobs(files); err != nil {
 		return
 	}
 	f, err := p.media(ctx, r, l, m, filepath.Join("library", store.Slug(i.Kind+"-"+i.Name)), plateRole)
@@ -306,4 +337,11 @@ func views(spec domain.ShotSpec, refs []RefItem) (place *RefItem, plates []domai
 		}
 	}
 	return nil, nil, nil
+}
+
+func btoi(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }
