@@ -273,8 +273,8 @@ func (p *Pipeline) sameRoom(ctx context.Context, l loaded, fr []adapter.Blob, sp
 			Behind string `json:"behind"`
 			Room   string `json:"room"`
 			Which  string `json:"which"`
-		}](ctx, l, adapter.ChatRequest{Images: []adapter.Blob{f, plate[0]}, User: "The first picture is from a film. The second one is the empty room the scene plays in. behind: what can be seen behind the people in the first picture, its material and pattern. room: the walls of the second picture, their material and pattern. which: \"same\" when the first one can be in that room, also when only a blurred part of its wall can be seen or the angle is another one; \"other\" when it shows another place; \"backdrop\" when it is a plain, empty studio wall that this room doesn't have; \"cannot_tell\" when hardly anything is behind the people.",
-			Schema: inOrder{{"behind", s}, {"room", s}, {"which", enum("same", "other", "backdrop", "cannot_tell")}}})
+		}](ctx, l, adapter.ChatRequest{Images: []adapter.Blob{f, plate[0]}, User: "The first picture is from a film. The second one is the empty room the scene plays in. behind: what can be seen behind the people in the first picture, its material and pattern. Name every window, door and shelf there, with its size and shape. room: the same for the second picture. extra: a window, a door or a large fixture in the first picture that the second one doesn't have on that wall, or \"none\". which: \"same\" when the first one can be in that room, also when only a blurred part of its wall can be seen or the camera is a little closer or turned a little; \"other\" when it shows another place, or a wall with a window or a door that the second one doesn't have there, even when the tiles or stones are alike; \"backdrop\" when it is a plain, empty studio wall that this room doesn't have; \"cannot_tell\" when hardly anything is behind the people.",
+			Schema: inOrder{{"behind", s}, {"room", s}, {"extra", s}, {"which", enum("same", "other", "backdrop", "cannot_tell")}}})
 		if err != nil || x.Which != "other" && x.Which != "backdrop" {
 			return nil, err
 		}

@@ -224,8 +224,8 @@ class Checker:
 
     def faces(self, video: Path) -> dict:
         """Where faces are, four times a second, in parts of the frame."""
-        info = next((s for s in probe(video)["streams"] if s.get("codec_type") == "video"), None)
-        if info is None:
+        info = probe(video)
+        if not any(s.get("codec_type") == "video" for s in info["streams"]):
             raise Unreadable("The file has no picture.")
         fps, out = video_fps(info), []
         step = max(1, round(fps / 4))

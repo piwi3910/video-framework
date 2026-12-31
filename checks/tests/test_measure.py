@@ -98,3 +98,17 @@ def test_real_takes(checker, media, name, line, want):
 def test_word_times():
     heard = [Word("Come", -0.1, 0.4), Word("back.", 0.4, 2.31)]
     assert word_times(heard, 2.0) == [{"word": "Come", "start": 0, "end": 0.4}, {"word": "back.", "start": 0.4, "end": 2.0}]
+
+
+def test_faces_of_a_real_video(tmp_path):
+    """No model needed: every frame has one face in its upper left quarter."""
+    import numpy as np
+
+    from measure import Checker
+
+    v = tmp_path / "v.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=200x400:r=24:d=1", "-pix_fmt", "yuv420p", str(v)], check=True)
+    c = Checker.__new__(Checker)
+    c.find_faces = lambda im: (im, [np.array([0, 0, im.shape[1] / 2, im.shape[0] / 2, 0.9])])
+    got = c.faces(v)["faces"]
+    assert [f["at"] for f in got] == [0, 0.25, 0.5, 0.75] and got[0] == {"at": 0, "x": 0, "y": 0, "w": 0.5, "h": 0.5}

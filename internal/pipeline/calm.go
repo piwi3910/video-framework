@@ -24,7 +24,8 @@ const (
 	calmFPS    = 4   // and this often
 	calmBright = 200 // white words need a darker background than this
 	calmStep   = 100 // and nothing in it that is so much brighter than the rest
-	calmGain   = 0.035
+	calmGain   = 0.05
+	calmCut    = 16 // the mean change of a pixel from one frame to the next at a cut
 )
 
 // heights are the distances from the bottom that are tried in an upright video, the usual one first. The apps cover
@@ -65,51 +66,72 @@ func (c clip) thumbs(ctx context.Context) ([]gray, error) {
 	}
 }
 
-// placeWords gives every phrase of an upright clip its height.
+// placeWords gives the phrases of an upright clip their height. All words between two cuts of the picture keep the
+// same one: words that jump with every phrase are harder to read than words on a candle.
 func placeWords(ps []phrase, fs []gray, faces []adapter.Face, w, h int) {
 	if h <= w || len(fs) == 0 {
 		return
 	}
-	last := heights[0]
-	for i := range ps {
-		p := &ps[i]
-		cost := func(bottom int) float64 {
-			x0, x1, y0, y1 := boxOf(p.text, w, h, bottom*h/1920)
-			bright := 0.0
-			for n := int(p.start * calmFPS); n <= int(p.end*calmFPS) && n < len(fs); n++ {
-				bright = max(bright, fs[n].bright(x0, x1, y0, y1))
+	cost := func(p phrase, bottom int) float64 {
+		x0, x1, y0, y1 := boxOf(p.text, w, h, bottom*h/1920)
+		bright := 0.0
+		for n := int(p.start * calmFPS); n <= int(p.end*calmFPS) && n < len(fs); n++ {
+			bright = max(bright, fs[n].bright(x0, x1, y0, y1))
+		}
+		face := 0.0
+		for _, f := range faces {
+			if f.At < p.start-0.3 || f.At > p.end+0.3 {
+				continue
 			}
-			face := 0.0
-			for _, f := range faces {
-				if f.At < p.start-0.3 || f.At > p.end+0.3 {
-					continue
-				}
-				ox := min(x1, f.X+f.W) - max(x0, f.X)
-				oy := min(y1, f.Y+f.H) - max(y0, f.Y)
-				if ox > 0 && oy > 0 {
-					face = max(face, ox*oy/((x1-x0)*(y1-y0)))
-				}
+			ox := min(x1, f.X+f.W) - max(x0, f.X)
+			oy := min(y1, f.Y+f.H*1.08) - max(y0, f.Y-f.H*0.1) // with the chin and the hair line
+			if ox > 0 && oy > 0 {
+				face = max(face, ox*oy/((x1-x0)*(y1-y0)))
 			}
-			return bright + 4*face + 0.15*math.Abs(float64(bottom-heights[0]))/1920
+		}
+		return bright + 4*face
+	}
+	cuts := pictureCuts(fs)
+	for i := 0; i < len(ps); {
+		j := i + 1
+		for j < len(ps) && !slices.ContainsFunc(cuts, func(c float64) bool { return c > ps[i].start+0.1 && c <= ps[j].start+0.1 }) {
+			j++
+		}
+		all := func(bottom int) float64 { // the worst moment counts, and the rest a little
+			worst, sum := 0.0, 0.0
+			for _, p := range ps[i:j] {
+				x := cost(p, bottom)
+				worst, sum = max(worst, x), sum+x
+			}
+			return worst + 0.5*sum/float64(j-i) + 0.2*math.Abs(float64(bottom-heights[0]))/1920
 		}
 		best := heights[0]
 		for _, b := range heights[1:] {
-			if cost(b) < cost(best) {
+			if all(b) < all(best) {
 				best = b
 			}
 		}
-		// The usual height unless another is clearly better, and the height of the words before unless it got worse.
-		switch {
-		case cost(last)-cost(best) < calmGain:
-			best = last
-		case cost(heights[0])-cost(best) < calmGain:
-			best = heights[0]
+		if best != heights[0] && all(heights[0])-all(best) >= calmGain {
+			for k := i; k < j; k++ {
+				ps[k].bottom = best * h / 1920
+			}
 		}
-		last = best
-		if best != heights[0] {
-			p.bottom = best * h / 1920
+		i = j
+	}
+}
+
+// pictureCuts finds the moments at which the whole picture changes.
+func pictureCuts(fs []gray) (out []float64) {
+	for n := 1; n < len(fs); n++ {
+		sum := 0
+		for i, v := range fs[n].pix {
+			sum += int(math.Abs(float64(v) - float64(fs[n-1].pix[i])))
+		}
+		if sum > calmCut*len(fs[n].pix) {
+			out = append(out, float64(n)/calmFPS)
 		}
 	}
+	return
 }
 
 // bright is the part of a box that white words are hard to read on: what is nearly white, and what stands out from
