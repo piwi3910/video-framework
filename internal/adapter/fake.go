@@ -41,7 +41,7 @@ func (Fake) wait(ctx context.Context, m domain.Model, p Progress) error {
 
 var ruleLine = regexp.MustCompile(`(?m)^(\d+)\. `)
 var shotLine = regexp.MustCompile(`(?m)^Shot (\d+\.\d+) `)
-var itemLine = regexp.MustCompile(`(?m)^- (\w+): (.+)$`)
+var itemLine = regexp.MustCompile(`(?m)^- (\w+): (.+?)(?: — .*)?$`)
 
 func (f Fake) Chat(ctx context.Context, m domain.Model, r ChatRequest) (json.RawMessage, error) {
 	if err := f.wait(ctx, m, nil); err != nil {

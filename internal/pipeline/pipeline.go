@@ -1431,7 +1431,7 @@ func (p *Pipeline) write(ctx context.Context, r queue.Run) (res queue.Result, er
 		byName[strings.ToLower(n)] = i
 		names = append(names, n)
 		// With names alone the writer put a wooden bench into a kitchen of steel.
-		fmt.Fprintf(&q, "- %s: %s. %s\n", i.Kind, n, noStop(i.Approved.Description))
+		fmt.Fprintf(&q, "- %s: %s — %s\n", i.Kind, n, noStop(i.Approved.Description))
 		if i.Kind != domain.KindPlace {
 			continue
 		}
