@@ -122,11 +122,12 @@ type DialogueLine struct {
 // Cut is one camera position inside a shot. The model makes all cuts of a shot in one go, so faces, light and
 // room stay the same across them.
 type Cut struct {
-	Seconds float64 `json:"seconds"` // longer when its lines need it
-	Framing string  `json:"framing"`
-	Camera  string  `json:"camera"`
-	Action  string  `json:"action"`
-	View    string  `json:"view,omitempty"` // a camera of the place's set that has a plate
+	Seconds float64  `json:"seconds"` // longer when its lines need it
+	Framing string   `json:"framing"`
+	Camera  string   `json:"camera"`
+	Action  string   `json:"action"`
+	View    string   `json:"view,omitempty"` // a camera of the place's set that has a plate
+	Seen    []string `json:"seen,omitempty"` // the item ids of the people in the picture; empty when nobody said
 }
 
 type ShotSpec struct {

@@ -100,6 +100,10 @@ func noStop(s string) string { return strings.TrimRight(strings.TrimSpace(s), ".
 // BuildPrompt writes the six-part prompt H3 was trained on. Free-form prompts made it invent words.
 func BuildPrompt(p domain.Project, spec domain.ShotSpec, refs []RefItem) (out Prompt, err error) {
 	spec.Cuts = slices.Clone(spec.Cuts) // names are replaced below
+	away := []bool{}
+	for _, d := range spec.Dialogue {
+		away = append(away, offScreen(spec, d, refs))
+	}
 	out.Pictures, out.Voices, out.LeftOut = []domain.AssetFile{}, []domain.AssetFile{}, []string{}
 	visual := []RefItem{}
 	for _, r := range refs {
@@ -325,7 +329,8 @@ func BuildPrompt(p domain.Project, spec domain.ShotSpec, refs []RefItem) (out Pr
 	}
 
 	var d strings.Builder
-	say := func(l domain.DialogueLine) {
+	say := func(n int) {
+		l := spec.Dialogue[n]
 		who := fmt.Sprintf("<Subject %d>", subject[l.SpeakerItemID])
 		if m := manner[l.SpeakerItemID]; m != "" {
 			who += " with " + m
@@ -335,6 +340,10 @@ func BuildPrompt(p domain.Project, spec domain.ShotSpec, refs []RefItem) (out Pr
 			how = "says"
 		}
 		i := slices.Index(speakers, l.SpeakerItemID) + 1
+		if away[n] {
+			fmt.Fprintf(&d, " The voice of %s, who is outside the picture, (S%d) %s: <d>[%s] %s</d> Whoever is in the picture listens with closed lips.", who, i, how, p.Language, strings.TrimSpace(l.Line))
+			return
+		}
 		fmt.Fprintf(&d, " %s (S%d) %s: <d>[%s] %s</d>", who, i, how, p.Language, strings.TrimSpace(l.Line))
 	}
 	first := spec
@@ -359,9 +368,9 @@ func BuildPrompt(p domain.Project, spec domain.ShotSpec, refs []RefItem) (out Pr
 	if layout != "" {
 		d.WriteString(" " + layout)
 	}
-	for _, l := range spec.Dialogue {
+	for n, l := range spec.Dialogue {
 		if l.Cut <= 1 {
-			say(l)
+			say(n)
 		}
 	}
 	at := 0.0
@@ -372,9 +381,9 @@ func BuildPrompt(p domain.Project, spec domain.ShotSpec, refs []RefItem) (out Pr
 		if c.Camera != "" {
 			d.WriteString(" " + sentence(c.Camera))
 		}
-		for _, l := range spec.Dialogue {
+		for n, l := range spec.Dialogue {
 			if l.Cut == i+1 {
-				say(l)
+				say(n)
 			}
 		}
 	}

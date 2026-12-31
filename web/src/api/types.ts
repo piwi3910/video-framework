@@ -16,7 +16,7 @@ export interface Episode { id: ID; project_id: ID; number: number; title: string
 export interface Scene { id: ID; episode_id: ID; number: number; title: string; description: string }
 
 export interface DialogueLine { speaker_item_id: ID; line: string; manner: string; /** from 1, when the shot has cuts */ cut?: number }
-export interface Cut { seconds: number; framing: string; camera: string; action: string; /** a camera of the set of the place that has a picture */ view?: string }
+export interface Cut { seconds: number; framing: string; camera: string; action: string; /** a camera of the set of the place that has a picture */ view?: string; /** the people in the picture */ seen?: ID[] }
 export interface ShotSpec { action: string; framing: string; camera: string; dialogue: DialogueLine[]; sound: string; duration_s: number; /** used while a pinned place has a set */ staging?: Staging | null; /** empty for one camera position */ cuts?: Cut[] }
 /** Shots pin an exact item version, so a finished episode never changes by itself. */
 export interface ShotRef { item_id: ID; version_id: ID; item_name: string; kind: ItemKind; version_number: number; outdated: boolean }

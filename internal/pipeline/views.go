@@ -69,12 +69,9 @@ func (p *Pipeline) chooseViews(ctx context.Context, r queue.Run) (res queue.Resu
 	if place == nil {
 		return res, queue.Permanent{Err: domain.Bad("The place of this shot has no pictures of its set yet.")}
 	}
-	names, files := []string{}, []domain.AssetFile{}
-	for _, f := range place.Version.Files {
-		if f.Role == plateRole && !slices.Contains(names, f.Name) && len(names) < 8 {
-			names = append(names, f.Name)
-			files = append(files, *plateOf(place.Version, f.Name))
-		}
+	names, files := plateNames(place.Version), []domain.AssetFile{}
+	for _, n := range names {
+		files = append(files, *plateOf(place.Version, n))
 	}
 	images, err := p.blobs(files)
 	if err != nil {
@@ -162,4 +159,14 @@ func rightSide(view, framing string, names []string) string {
 		return names[i]
 	}
 	return view
+}
+
+// plateNames are the views of a place that have a picture.
+func plateNames(v domain.ItemVersion) (names []string) {
+	for _, f := range v.Files {
+		if f.Role == plateRole && !slices.Contains(names, f.Name) && len(names) < 8 {
+			names = append(names, f.Name)
+		}
+	}
+	return
 }

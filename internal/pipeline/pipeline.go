@@ -1373,10 +1373,14 @@ type written struct {
 		} `json:"dialogue"`
 		Items []string `json:"items"`
 		Cuts  []struct {
-			Seconds float64 `json:"seconds"`
-			Framing string  `json:"framing"`
-			Camera  string  `json:"camera"`
-			Action  string  `json:"action"`
+			Seconds float64  `json:"seconds"`
+			Seen    []string `json:"seen"`
+			View    string   `json:"view"`
+			Framing string   `json:"framing"`
+			Camera  string   `json:"camera"`
+			Start   string   `json:"start"`
+			Action  string   `json:"action"`
+			End     string   `json:"end"`
 			Lines   []struct {
 				Speaker string `json:"speaker"`
 				Line    string `json:"line"`
@@ -1416,7 +1420,7 @@ func (p *Pipeline) write(ctx context.Context, r queue.Run) (res queue.Result, er
 	if err != nil {
 		return
 	}
-	byName, names := map[string]domain.LibraryItem{}, []string{}
+	byName, names, views := map[string]domain.LibraryItem{}, []string{}, []string{}
 	var q strings.Builder
 	fmt.Fprintf(&q, "%s\n\n%s\nProject: %s\n%s\n\nScene: %s\n%s\n\nLibrary items you can use:\n", writeRules, moveList(), l.project.Name, l.project.Description, scene.Title, scene.Description)
 	for _, i := range items {
@@ -1426,7 +1430,25 @@ func (p *Pipeline) write(ctx context.Context, r queue.Run) (res queue.Result, er
 		}
 		byName[strings.ToLower(n)] = i
 		names = append(names, n)
-		fmt.Fprintf(&q, "- %s: %s\n", i.Kind, n)
+		// With names alone the writer put a wooden bench into a kitchen of steel.
+		fmt.Fprintf(&q, "- %s: %s. %s\n", i.Kind, n, noStop(i.Approved.Description))
+		if i.Kind != domain.KindPlace {
+			continue
+		}
+		w, h, err := store.FrameSize(l.project.Aspect)
+		if err != nil {
+			return res, err
+		}
+		for _, v := range plateNames(*i.Approved) {
+			sees, err := inView(i.Approved.Set, v, w, h)
+			if err != nil {
+				continue // the set was changed after this picture
+			}
+			if !slices.Contains(views, v) {
+				views = append(views, v)
+			}
+			fmt.Fprintf(&q, "  view %q shows: %s\n", v, strings.Join(sees, ", "))
+		}
 	}
 	if len(before) > 0 {
 		q.WriteString("\nShots already in this scene:\n")
@@ -1456,7 +1478,11 @@ func (p *Pipeline) write(ctx context.Context, r queue.Run) (res queue.Result, er
 	if len(people) > 0 {
 		lines = arr(inOrder{{"speaker", enum(people...)}, {"line", s}, {"manner", s}})
 	}
-	cut := inOrder{{"framing", s}, {"camera", s}, {"action", s}, {"lines", lines}, {"seconds", map[string]any{"type": "number", "minimum": 1.5, "maximum": 10}}}
+	seen := arr(speaker)
+	if len(people) > 0 {
+		seen = arr(enum(people...))
+	}
+	cut := inOrder{{"seen", seen}, {"view", enum(append(slices.Clone(views), "none")...)}, {"framing", s}, {"camera", s}, {"start", s}, {"action", s}, {"lines", lines}, {"end", s}, {"seconds", map[string]any{"type": "number", "minimum": 1.5, "maximum": 10}}}
 	schema := inOrder{{"shots", arr(inOrder{{"title", s}, {"action", map[string]any{"type": "string", "description": "the whole shot in one sentence"}}, {"items", arr(item)}, {"sound", s}, {"cuts", arr(cut)}})}}
 	var w written
 	var bad []string
@@ -1508,14 +1534,23 @@ func (p *Pipeline) write(ctx context.Context, r queue.Run) (res queue.Result, er
 				say(d.Speaker, d.Line, d.Manner, 0)
 			}
 			for n, c := range x.Cuts[:min(6, len(x.Cuts))] {
-				spec.Cuts = append(spec.Cuts, domain.Cut{Seconds: min(max(c.Seconds, 1.5), 10), Framing: c.Framing, Camera: c.Camera, Action: c.Action})
+				cut := domain.Cut{Seconds: min(max(c.Seconds, 1.5), 10), Framing: c.Framing, Camera: c.Camera, Action: wholeAction(c.Start, c.Action, c.End)}
+				if slices.Contains(views, c.View) {
+					cut.View = rightSide(c.View, c.Framing, views)
+				}
+				for _, who := range c.Seen {
+					if i, ok := use(who); ok && i.Kind == domain.KindCharacter {
+						cut.Seen = append(cut.Seen, i.ID)
+					}
+				}
+				spec.Cuts = append(spec.Cuts, cut)
 				for _, d := range c.Lines {
 					say(d.Speaker, d.Line, d.Manner, n+1)
 				}
 			}
 			if len(spec.Cuts) == 1 {
 				c := spec.Cuts[0]
-				spec.Action, spec.Framing, spec.Camera, spec.DurationS, spec.Cuts = c.Action, c.Framing, c.Camera, max(c.Seconds, 4), nil
+				spec.Action, spec.Framing, spec.Camera, spec.View, spec.DurationS, spec.Cuts = c.Action, c.Framing, c.Camera, c.View, max(c.Seconds, 4), nil
 			}
 			ids = withClothes(ids, items)
 			title := x.Title

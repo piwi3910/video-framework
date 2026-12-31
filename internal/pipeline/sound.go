@@ -137,6 +137,13 @@ func (p *Pipeline) sound(ctx context.Context, r queue.Run) (res queue.Result, er
 		if words, err = p.lips(ctx, l, said.Cuts); err != nil {
 			return
 		}
+		for i, w := range words { // nobody's lips have to say what comes from outside the picture
+			for n, x := range said.Lines {
+				if n < len(l.take.Spec.Dialogue) && (w.Start+w.End)/2 >= x.Start && (w.Start+w.End)/2 <= x.End && offScreen(l.take.Spec, l.take.Spec.Dialogue[n], l.refs) {
+					words[i].To, words[i].Off = w.Start, false
+				}
+			}
+		}
 	}
 	q := adapter.MediaRequest{Kind: "sound", Prompt: soundPrompt(l.take.Spec), Frames: was.frames, Seed: l.take.Seed}
 	var in soundInput

@@ -400,7 +400,12 @@ const writeRules = `Write shots. A shot is one clip of 6 to 14 seconds that the 
 - framing: size and angle, the lens, what is behind the person and where the light comes from, and where the person is in the picture, such as "Close-up at eye level, 85 mm lens, the dark stone wall out of focus behind her, candlelight from below, she is on the left and looks right". Keep people on their own side of the picture during a scene.
 - camera: one movement or none, in plain words, such as "The camera pushes in toward her face". Leave out how far and how fast. "The camera holds still" or "The camera is slightly handheld" is the normal case.
 - items: every person, place and thing that can be seen, and what each person wears.
-- action: one thing that is finished within the cut. Describe bodies, not feelings: a jaw tightens, shoulders drop, fingers close around a cup. Say only what is there, never what is missing. In the last cut, say in what position it ends.
+- seen: everybody whose face or body is in the picture, and nobody else. Somebody who speaks but isn't in seen is a voice from outside the picture, over the face of the one who listens. Use that at most once in a shot.
+- view: which side of the place is behind the people, from the list with the place. One person at one spot always has the same view. "none" only for a close-up of a thing.
+- framing names everybody in seen by name, and says where each one is: left or right, sitting, standing or walking, at what piece of furniture, facing whom. It uses the materials and things that the place really has.
+- start: the first picture of the cut in one sentence: where each hand is, where each important thing lies, what is open or closed, lit or dark. It continues from the end of the cut before.
+- end: the last picture of the cut, in the same way. What a hand took is still in that hand in the next cut, or somebody has put it down.
+- action: one thing that is finished within the cut, the way from start to end. Describe bodies, not feelings: a jaw tightens, shoulders drop, fingers close around a cup. Say only what is there, never what is missing. In the last cut, say in what position it ends.
 - Magic and other effects are physical: say where the light starts, what it touches, how it moves dust, hair, cloth or flames, and what the person does because of it. One effect in a cut.
 - Never have three people in one cut.
 - Lines are short, one breath each, and sound like that person. Leave half unsaid. After two or three lines somebody does something.
@@ -423,7 +428,7 @@ func writingProblems(w written, seconds float64) (out []string) {
 		if len(s.Cuts) > 6 {
 			add("Shot %d has %d cuts. Use at most 6.", i+1, len(s.Cuts))
 		}
-		length := 0.0
+		length, away := 0.0, 0
 		for k, c := range s.Cuts {
 			need := c.Seconds
 			if len(c.Lines) == 0 {
@@ -441,6 +446,16 @@ func writingProblems(w written, seconds float64) (out []string) {
 				}
 				need = max(need, say)
 			}
+			for _, who := range c.Seen {
+				if !named(c.Framing, who) {
+					add("Shot %d, cut %d: the framing doesn't say where %s is. Name everybody who is seen.", i+1, k+1, who)
+				}
+			}
+			for _, x := range c.Lines {
+				if len(c.Seen) > 0 && !slices.Contains(c.Seen, x.Speaker) {
+					away++
+				}
+			}
 			if strings.TrimSpace(c.Action) == "" || strings.TrimSpace(c.Framing) == "" {
 				add("Shot %d, cut %d needs both framing and action.", i+1, k+1)
 			}
@@ -448,6 +463,9 @@ func writingProblems(w written, seconds float64) (out []string) {
 				add("Shot %d: cuts %d and %d have the same framing.", i+1, k, k+1)
 			}
 			length += need
+		}
+		if away > 1 {
+			add("Shot %d has %d lines from people outside the picture. Show the one who speaks.", i+1, away)
 		}
 		if length > 14 {
 			add("Shot %d needs about %.0f seconds with its lines. Use at most 14, so move cuts to another shot.", i+1, length)
@@ -497,4 +515,16 @@ func withClothes(ids []string, items []domain.LibraryItem) []string {
 		}
 	}
 	return ids
+}
+
+// wholeAction joins the way from the first to the last picture of a cut.
+func wholeAction(start, action, end string) string {
+	out := sentence(action)
+	if s := strings.TrimSpace(start); s != "" {
+		out = "At the start: " + sentence(s) + " " + out
+	}
+	if e := strings.TrimSpace(end); e != "" {
+		out += " At the end: " + sentence(e)
+	}
+	return strings.TrimSpace(out)
 }
