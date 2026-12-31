@@ -254,13 +254,20 @@ func (p *Pipeline) export(ctx context.Context, r queue.Run) (res queue.Result, e
 		}
 		if x.Captions {
 			if ps := inClip(said[i], c.seconds()); len(ps) > 0 {
+				if h > w {
+					fs, err := c.thumbs(ctx)
+					if err != nil {
+						return res, err
+					}
+					placeWords(ps, fs, p.faces(ctx, proj.ID, media[i]), w, h)
+				}
 				if c.captions, err = burn(dir, fmt.Sprintf("%04d.ass", i), ps, w, h); err != nil {
 					return res, err
 				}
 				note["captions"] = len(ps)
 				at := float64(frames) / exportFPS
 				for _, q := range ps {
-					words = append(words, phrase{q.text, at + q.start, at + q.end})
+					words = append(words, phrase{text: q.text, start: at + q.start, end: at + q.end})
 				}
 			}
 		}

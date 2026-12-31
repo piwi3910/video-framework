@@ -12,8 +12,8 @@ import (
 
 func TestMoveToTheLips(t *testing.T) {
 	ps := []adapter.Phrase{{Start: 0.85, End: 1.5, To: 0.85}, {Start: 2.11, End: 2.65, To: 3.165}}
-	cs := moveCaptions([]phrase{{"It found me.", 0.8, 1.97}, {"Light it.", 1.97, 2.73}}, ps)
-	if cs[0] != (phrase{"It found me.", 0.8, 1.97}) || math.Abs(cs[1].start-3.025) > 1e-6 {
+	cs := moveCaptions([]phrase{{"It found me.", 0.8, 1.97, 0}, {"Light it.", 1.97, 2.73, 0}}, ps)
+	if cs[0] != (phrase{"It found me.", 0.8, 1.97, 0}) || math.Abs(cs[1].start-3.025) > 1e-6 {
 		t.Errorf("%+v", cs)
 	}
 	if !moved(ps) || moved(ps[:1]) {

@@ -58,14 +58,14 @@ func TestLineTimes(t *testing.T) {
 	}
 	// Lines that are too short on their own stay a little longer, inside the clip and in order.
 	for _, x := range [][]phrase{
-		{{"No.", 1, 1.1}, {"Yes.", 1.2, 1.3}},
-		{{"No.", 3.9, 4}},
-		{{"Go.", 3.5, 3.8}, {"Now.", 3.85, 3.95}},
-		{{"Late", 3.9, 4.6}, {"gone", 4.6, 5}},
+		{{"No.", 1, 1.1, 0}, {"Yes.", 1.2, 1.3, 0}},
+		{{"No.", 3.9, 4, 0}},
+		{{"Go.", 3.5, 3.8, 0}, {"Now.", 3.85, 3.95, 0}},
+		{{"Late", 3.9, 4.6, 0}, {"gone", 4.6, 5, 0}},
 	} {
 		check(t, inClip(x, 4), 4)
 	}
-	if got := inClip([]phrase{{"Go.", 3.5, 3.8}, {"Now.", 3.85, 3.95}}, 4); texts(got) != "Go. Now." {
+	if got := inClip([]phrase{{"Go.", 3.5, 3.8, 0}, {"Now.", 3.85, 3.95, 0}}, 4); texts(got) != "Go. Now." {
 		t.Errorf("no word may get lost: %+v", got)
 	}
 }
@@ -81,7 +81,7 @@ func TestHeardWords(t *testing.T) {
 }
 
 func TestSubtitleFiles(t *testing.T) {
-	ps := []phrase{{clean("a {\\b1}\nb \\N c"), 3661.234, 3662}}
+	ps := []phrase{{clean("a {\\b1}\nb \\N c"), 3661.234, 3662, 0}}
 	if s := ass(ps, 1080, 1920); !strings.Contains(s, "Dialogue: 0,1:01:01.23,1:01:02.00,Line,,0,0,0,,a \\{\\\u2060b1\\} b \\\u2060N c\n") {
 		t.Error(s)
 	}

@@ -27,6 +27,9 @@ class Stub:
         return {"measured": {}, "findings": []}
 
 
+    def faces(self, video):
+        return {"faces": []}
+
     def fit(self, video, speech, cuts):
         return {"phrases": [], "got": [speech.read_bytes().decode(), cuts]}
 
@@ -104,3 +107,9 @@ def test_lips(server):
     assert send(url, parts, path="/lips") == (200, {"phrases": [], "got": ["s", [0.0, 4.0]]})
     assert send(url, parts[:1], path="/lips")[0] == 400
     assert send(url, parts[:2] + [("spec", b'{"cuts": ["x"]}')], path="/lips")[0] == 400
+
+
+def test_faces(server):
+    url, _ = server
+    assert send(url, [("video", b"v")], path="/faces") == (200, {"faces": []})
+    assert send(url, [("spec", b"{}")], path="/faces")[0] == 400

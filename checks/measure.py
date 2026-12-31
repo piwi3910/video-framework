@@ -222,6 +222,21 @@ class Checker:
         _, f = self.detector.detect(im)
         return im, [] if f is None else list(f)
 
+    def faces(self, video: Path) -> dict:
+        """Where faces are, four times a second, in parts of the frame."""
+        info = next((s for s in probe(video)["streams"] if s.get("codec_type") == "video"), None)
+        if info is None:
+            raise Unreadable("The file has no picture.")
+        fps, out = video_fps(info), []
+        step = max(1, round(fps / 4))
+        for n, im in enumerate(frames(video)):
+            if n % step:
+                continue
+            small, found = self.find_faces(im)
+            h, w = small.shape[:2]
+            out += [{"at": round(n / fps, 2), **{k: round(float(v) / d, 4) for k, v, d in zip("xywh", f[:4], (w, h, w, h))}} for f in found]
+        return {"faces": out}
+
     def embed_face(self, im: np.ndarray, f) -> np.ndarray:
         return self.recogniser.feature(self.recogniser.alignCrop(im, f)).copy()
 

@@ -144,7 +144,7 @@ class Handler(BaseHTTPRequestHandler):
             self.answer(404, {"error": "Not found."})
 
     def do_POST(self) -> None:
-        if self.path not in ("/check", "/lips"):
+        if self.path not in ("/check", "/lips", "/faces"):
             return self.answer(404, {"error": "Not found."})
         try:
             length = int(self.headers.get("Content-Length", ""))
@@ -159,6 +159,10 @@ class Handler(BaseHTTPRequestHandler):
                 if self.path == "/lips":
                     cuts = read_cuts(parts)
                     result = self.checker.fit(parts["video"], parts["speech"], cuts)
+                elif self.path == "/faces":
+                    if "video" not in parts:
+                        raise BadRequest("Send a video.")
+                    result = self.checker.faces(parts["video"])
                 else:
                     people, lines, language = read_spec(parts)
                     result = self.checker.check(parts["video"], people, lines, language)

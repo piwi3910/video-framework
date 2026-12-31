@@ -26,6 +26,7 @@ const (
 type phrase struct {
 	text       string
 	start, end float64
+	bottom     int // the distance from the bottom, or 0 for the usual one
 }
 
 // spokenLine is one line of a take, with its time in the take.
@@ -213,7 +214,7 @@ func joinShort(ps []phrase) []phrase {
 		if i == len(ps)-1 || i > 0 && ps[i-1].end-ps[i-1].start < ps[i+1].end-ps[i+1].start {
 			i--
 		}
-		ps[i] = phrase{ps[i].text + " " + ps[i+1].text, ps[i].start, ps[i+1].end}
+		ps[i] = phrase{text: ps[i].text + " " + ps[i+1].text, start: ps[i].start, end: ps[i+1].end}
 		ps = append(ps[:i+1], ps[i+2:]...)
 	}
 	return ps
@@ -292,7 +293,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 		if longest > phraseChars { // one word can't wrap, so it gets smaller
 			small = fmt.Sprintf(`{\fs%d}`, int(float64(l.size)*phraseChars/longest))
 		}
-		fmt.Fprintf(&b, "Dialogue: 0,%s,%s,Line,,0,0,0,,%s%s\n", assTime(p.start), assTime(p.end), small, assText(p.text))
+		fmt.Fprintf(&b, "Dialogue: 0,%s,%s,Line,,0,0,%d,,%s%s\n", assTime(p.start), assTime(p.end), p.bottom, small, assText(p.text))
 	}
 	return b.String()
 }

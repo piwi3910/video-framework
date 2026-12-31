@@ -152,6 +152,40 @@ func (Checks) Lips(ctx context.Context, m domain.Model, video, speech Blob, cuts
 	return out.Phrases, err
 }
 
+// Face is where a face is at one moment of a video, in parts of the frame.
+type Face struct {
+	At float64 `json:"at"`
+	X  float64 `json:"x"`
+	Y  float64 `json:"y"`
+	W  float64 `json:"w"`
+	H  float64 `json:"h"`
+}
+
+// Faces finds the faces in a video, four times a second.
+func (Checks) Faces(ctx context.Context, m domain.Model, video Blob) ([]Face, error) {
+	ctx, stop := context.WithTimeout(ctx, time.Duration(optFloat(m, "timeout_s", 600))*time.Second)
+	defer stop()
+	var body bytes.Buffer
+	w := multipart.NewWriter(&body)
+	f, err := w.CreateFormFile("video", "video")
+	if err == nil {
+		_, err = f.Write(video.Data)
+	}
+	if err = errors.Join(err, w.Close()); err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, "POST", m.BaseURL+"/faces", &body)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", w.FormDataContentType())
+	var out struct {
+		Faces []Face `json:"faces"`
+	}
+	err = send(req, m, &out)
+	return out.Faces, err
+}
+
 func (Checks) Test(ctx context.Context, m domain.Model) (string, error) {
 	var out struct {
 		OK     bool     `json:"ok"`
