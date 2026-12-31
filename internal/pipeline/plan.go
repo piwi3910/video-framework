@@ -295,6 +295,8 @@ func (p *Pipeline) applyPlan(t *store.T, e domain.Episode, o outline, out map[st
 		return err
 	}
 	made := []string{}
+	var after []string // what the next picture waits for: clothes are drawn on the face from the picture before
+	var last string    // the job of the last picture
 	item := func(kind, name string, parent *string, look, picture string) (string, error) {
 		for _, i := range items {
 			if i.Kind == kind && strings.EqualFold(i.Name, strings.TrimSpace(name)) {
@@ -309,9 +311,11 @@ func (p *Pipeline) applyPlan(t *store.T, e domain.Episode, o outline, out map[st
 		if a, err := t.AgentFor(e.ProjectID, domain.RoleCasting); err != nil {
 			return "", err
 		} else if picture != "" && a.ModelID != nil {
-			if _, err := p.Generate(t, i.ID, picture, "", When{}); err != nil {
+			j, err := p.Generate(t, i.ID, picture, "", When{after: after})
+			if err != nil {
 				return "", err
 			}
+			last = j.ID
 		}
 		return i.ID, nil
 	}
@@ -323,9 +327,13 @@ func (p *Pipeline) applyPlan(t *store.T, e domain.Episode, o outline, out map[st
 		if !slices.Contains(made, id) {
 			continue // somebody we know keeps their own clothes and voice
 		}
+		if last != "" {
+			after = []string{last}
+		}
 		if _, err = item(domain.KindOutfit, c.Name+"'s clothes", &id, c.Clothes, "full"); err != nil {
 			return err
 		}
+		after = nil
 		if id, err = item(domain.KindVoice, c.Name+"'s voice", &id, c.Voice, ""); err != nil {
 			return err
 		}
@@ -338,8 +346,20 @@ func (p *Pipeline) applyPlan(t *store.T, e domain.Episode, o outline, out map[st
 		}
 	}
 	for _, x := range o.Places {
-		if _, err := item(domain.KindPlace, x.Name, nil, x.Look, "full"); err != nil {
+		last = ""
+		id, err := item(domain.KindPlace, x.Name, nil, x.Look, "full")
+		if err != nil {
 			return err
+		}
+		if last == "" { // it was there before, or there are no pictures
+			continue
+		}
+		if ok, err := canBuildSets(t, e.ProjectID); err != nil {
+			return err
+		} else if ok { // from the start, so that no shot is made before its room stands still
+			if _, err := p.buildSetAfter(t, id, setInput{Plates: true}, When{after: []string{last}}); err != nil {
+				return err
+			}
 		}
 	}
 	for _, x := range o.Props {

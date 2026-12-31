@@ -404,12 +404,27 @@ func (p *Pipeline) SaveSet(ctx context.Context, itemID string, set json.RawMessa
 }
 
 type setInput struct {
-	Note   string `json:"note"`
-	Plates bool   `json:"plates"`
+	Note    string `json:"note"`
+	Plates  bool   `json:"plates"`
+	Approve bool   `json:"approve"`
 }
 
 // BuildSet queues the set builder for a place.
 func (p *Pipeline) BuildSet(t *store.T, itemID, note string, plates bool, w When) (domain.Job, error) {
+	return p.buildSetAfter(t, itemID, setInput{strings.TrimSpace(note), plates, plates}, w)
+}
+
+// canBuildSets tells whether the agents that make sets have their models.
+func canBuildSets(t *store.T, projectID string) (bool, error) {
+	for _, role := range []string{domain.RoleSetBuilder, domain.RoleSetRenderer} {
+		if a, err := t.AgentFor(projectID, role); err != nil || a.ModelID == nil {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+func (p *Pipeline) buildSetAfter(t *store.T, itemID string, in setInput, w When) (domain.Job, error) {
 	i, err := t.Item(itemID)
 	if err != nil {
 		return domain.Job{}, err
@@ -423,14 +438,14 @@ func (p *Pipeline) BuildSet(t *store.T, itemID, note string, plates bool, w When
 	if _, err := setModel(t, i.ProjectID); err != nil {
 		return domain.Job{}, err
 	}
-	return t.Enqueue(store.NewJob{ProjectID: i.ProjectID, ItemID: itemID, Type: "set_build", Agent: domain.RoleSetBuilder, Title: "Build set: " + i.Name, Priority: w.Priority, RunAfter: w.RunAfter, Input: setInput{strings.TrimSpace(note), plates}})
+	return t.Enqueue(store.NewJob{ProjectID: i.ProjectID, ItemID: itemID, Type: "set_build", Agent: domain.RoleSetBuilder, Title: "Build set: " + i.Name, Priority: w.Priority, RunAfter: w.RunAfter, DependsOn: w.after, Input: in})
 }
 
 // setRules are what went wrong with sets before.
 const setRules = `- Tables, shelves and ledges are bare: loose things such as cups and candles are props of the shots.
 - Beams, posts, steps and ledges are boxes. A counter is only for kitchen units.
 - Windows stand where the pictures show them. The main window is in the back wall when people sit or stand in front of it.
-- People need room: at least 0.7 m between a wall and the main table, and a mark on both sides where they talk to each other.
+- People need room to stand and walk: at least 0.8 m of free floor on every side of the main table where somebody stands. Make a narrow room wider for it. One mark on each side where two people talk to each other.
 - The first camera is called "wide". It stands near the front wall, 1.5 high, looks straight at the back wall and shows the main furniture and the places of all people.
 - Then one camera for each place of a person, such as "left person" and "right person": 1.45 high, on the front side, 2 to 3 metres away, lens 35 to 45. It looks past the opposite side at that place, with a part of the main furniture along the lower edge.
 - Then one camera for the door or another corner that matters. 3 to 5 cameras in all, every one inside the room with nothing in front of it.`
@@ -520,7 +535,7 @@ func (p *Pipeline) buildSet(ctx context.Context, r queue.Run) (res queue.Result,
 			for _, c := range code.Cameras {
 				all = append(all, c.Name)
 			}
-			_, err = p.plates(t, i.ID, all, "", true, When{Priority: r.Job.Priority})
+			_, err = p.plates(t, i.ID, all, "", in.Approve, When{Priority: r.Job.Priority})
 			return err
 		}}, nil
 	}
