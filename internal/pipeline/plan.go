@@ -391,7 +391,8 @@ func (p *Pipeline) applyPlan(t *store.T, e domain.Episode, o outline, out map[st
 
 // --- The writer's rules
 
-const writeRules = `Write shots. A shot is one clip of 6 to 14 seconds that the video model makes in one go, and it holds 2 to 5 cuts.
+const writeRules = `Everything the brief says happens or is said in the shots, in as many shots as that takes. Its facts stay exact: who did it, whose thing it is, who is whose relative.
+Write shots. A shot is one clip of 6 to 14 seconds that the video model makes in one go, and it holds 2 to 5 cuts.
 - A cut is one camera position. It lasts 2 to 4 seconds, longer only when somebody is still speaking. Mix short and long ones.
 - In a conversation, cut to the face of the one who speaks, and then to the one who hears it. A reaction without words says more than another line.
 - After a wide cut comes a close one. Two cuts in a row never have the same framing.
@@ -402,7 +403,7 @@ const writeRules = `Write shots. A shot is one clip of 6 to 14 seconds that the 
 - items: every person, place and thing that can be seen, and what each person wears.
 - seen: everybody whose face or body is in the picture, and nobody else. Somebody who speaks but isn't in seen is a voice from outside the picture, over the face of the one who listens. Use that at most once in a shot.
 - view: which side of the place is behind the people, from the list with the place. One person at one spot always has the same view. "none" only for a close-up of a thing.
-- framing names everybody in seen by name, and says where each one is: left or right, sitting, standing or walking, at what piece of furniture, facing whom. It uses the materials and things that the place really has.
+- framing names everybody in seen by name, and says where each one is: left or right, sitting, standing or walking, at what piece of furniture, facing whom. It uses the materials and things that the place really has. Leave out faces, hair and clothes: the pictures of the people show them.
 - start: the first picture of the cut in one sentence: where each hand is, where each important thing lies, what is open or closed, lit or dark. It continues from the end of the cut before.
 - end: the last picture of the cut, in the same way. What a hand took is still in that hand in the next cut, or somebody has put it down.
 - action: one thing that is finished within the cut, the way from start to end. Describe bodies, not feelings: a jaw tightens, shoulders drop, fingers close around a cup. Say only what is there, never what is missing. In the last cut, say in what position it ends.

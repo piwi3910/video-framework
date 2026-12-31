@@ -1494,7 +1494,12 @@ func (p *Pipeline) write(ctx context.Context, r queue.Run) (res queue.Result, er
 		if len(w.Shots) == 0 {
 			return res, errNoShots
 		}
-		if bad = writingProblems(w, sceneSeconds(scene.Description)); len(bad) == 0 || tries == writeTries {
+		bad = writingProblems(w, sceneSeconds(scene.Description))
+		lost, err := p.lostFacts(ctx, l, strings.TrimSpace(scene.Description+"\n"+in.Brief), w)
+		if err != nil {
+			return res, err
+		}
+		if bad = append(bad, lost...); len(bad) == 0 || tries == writeTries {
 			break
 		}
 		was, _ := json.Marshal(w)
