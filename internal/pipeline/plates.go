@@ -206,23 +206,21 @@ func (p *Pipeline) materials(ctx context.Context, i domain.LibraryItem, names []
 	if err != nil {
 		return "", err
 	}
-	s := typ("string")
-	got, err := chat[struct {
-		Things []struct {
-			Name  string `json:"name"`
-			Looks string `json:"looks"`
-		} `json:"things"`
-		Light string `json:"light"`
-	}](ctx, l, adapter.ChatRequest{User: fmt.Sprintf("A place in a film: %s\n\nOne picture of it shows only: %s.\nFor each of these, in this order, write its material, colour, wear and, for a window, the shape of its panes and what is outside: up to 15 words, only what can be seen on the thing itself. Never name a thing that isn't in the list. light: the light and the time of day in up to 15 words, without naming its sources.", i.Latest.Description, strings.Join(names, ", ")),
-		Schema: inOrder{{"things", arr(inOrder{{"name", s}, {"looks", s}})}, {"light", s}}})
+	s, props := typ("string"), inOrder{}
+	for _, n := range append(slices.Clone(names), "daylight") {
+		props = append(props, field{n, s})
+	}
+	got, err := chat[map[string]string](ctx, l, adapter.ChatRequest{User: fmt.Sprintf("A place in a film: %s\n\nThe image model needs the surface of these things: %s. For each one write its material, colour and wear in 4 to 12 words, as a label on a sample of that material would. For a window: its frame, the pattern of its panes and the sky outside. Name nothing else that is in the place, no other object and no opening. daylight: the colour and strength of the daylight and the time of day, in up to 8 words.", i.Latest.Description, strings.Join(names, ", ")), Schema: props})
 	if err != nil {
 		return "", err
 	}
 	out := []string{}
-	for _, x := range got.Things {
-		out = append(out, noStop(x.Name)+" — "+noStop(x.Looks))
+	for _, n := range names { // only what was asked for
+		if x := noStop(got[n]); x != "" {
+			out = append(out, n+" — "+x)
+		}
 	}
-	return strings.Join(append(out, noStop(got.Light)), "; "), nil
+	return strings.Join(append(out, noStop(got["daylight"])), "; "), nil
 }
 
 func (p *Pipeline) plate(ctx context.Context, r queue.Run) (res queue.Result, err error) {
