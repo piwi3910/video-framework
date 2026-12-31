@@ -1285,6 +1285,9 @@ func (p *Pipeline) reference(ctx context.Context, r queue.Run) (res queue.Result
 	own := pick(item.Latest, 2)
 	files := slices.Clone(own)
 	view := viewText[in.Role]
+	if item.Kind == domain.KindCharacter && in.Role != "detail" { // a suit and tie in the photo of a face came back in a shot, under the right jacket
+		view += ", wearing a plain grey crew-neck T-shirt"
+	}
 	if item.Kind == domain.KindPlace && in.Role == "front" {
 		view = "Wide view of the whole place, empty of people"
 	}
