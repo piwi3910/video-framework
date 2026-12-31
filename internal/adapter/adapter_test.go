@@ -183,3 +183,24 @@ func TestMusicWorkflow(t *testing.T) {
 		}
 	}
 }
+
+func TestQwenImageNamesItsReferencesFromOne(t *testing.T) {
+	w, err := loadWorkflow("qwen-image")
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := w.build(MediaRequest{Kind: "image", Prompt: "Edit : turn this into a photo. <Picture 1> is the render, <Picture 2> the board.", Width: 1152, Height: 2016}, map[string][]string{"images": {"a.png", "b.png"}}, "", "x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := g["5"].Inputs
+	if in["images.image_1"] == nil || in["images.image_2"] == nil || in["images.image_0"] != nil {
+		t.Errorf("%v", in)
+	}
+	if in["prompt"] != "Turn this into a photo. <image1> is the render, <image2> the board." {
+		t.Error(in["prompt"])
+	}
+	if !grows([]any{"COMFY_AUTOGROW_V3", map[string]any{"template": map[string]any{"min": float64(0)}}}) || grows([]any{"INT", map[string]any{"default": 1}}) {
+		t.Error("a list that may be empty needs no value")
+	}
+}

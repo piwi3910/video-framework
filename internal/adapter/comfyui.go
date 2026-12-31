@@ -32,7 +32,8 @@ type node struct {
 
 type listBinding struct {
 	Node     string `json:"node"`
-	Input    string `json:"input"` // %d is the position, from 0
+	Input    string `json:"input"` // %d is the position, from First
+	First    int    `json:"first"`
 	Loader   string `json:"loader"`
 	LoaderIn string `json:"loader_input"`
 	Max      int    `json:"max"`
@@ -52,6 +53,8 @@ type workflow struct {
 	Set   map[string][]string    `json:"set"` // value name -> "node.input" places
 	Lists map[string]listBinding `json:"lists"`
 	Save  string                 `json:"save"` // the node whose file is the result
+	// Words are changes to the prompt, as a pattern and what replaces it: each model has its own name for the first reference.
+	Words [][2]string `json:"words"`
 	// Speech is what to add when the lips follow a recording: nodes, the input that takes the file, and new connections.
 	Speech *struct {
 		Input string           `json:"input"`
@@ -70,6 +73,13 @@ func loadWorkflow(name string) (w workflow, err error) {
 
 // build fills the workflow in. refs holds the server-side names of the uploaded references.
 func (w workflow) build(r MediaRequest, refs map[string][]string, speech, prefix string) (map[string]node, error) {
+	for _, x := range w.Words {
+		re, err := regexp.Compile(x[0])
+		if err != nil {
+			return nil, fmt.Errorf("the words of this workflow: %w", err)
+		}
+		r.Prompt = re.ReplaceAllString(r.Prompt, x[1])
+	}
 	vals := map[string]any{"prompt": r.Prompt, "width": r.Width, "height": r.Height, "frames": r.Frames, "seconds": r.Seconds, "seed": r.Seed, "prefix": prefix}
 	for name, places := range w.Set {
 		v, ok := vals[name]
@@ -130,7 +140,7 @@ func (w workflow) build(r MediaRequest, refs map[string][]string, speech, prefix
 			}
 			in := b.Input
 			if strings.Contains(in, "%d") {
-				in = fmt.Sprintf(in, i)
+				in = fmt.Sprintf(in, b.First+i)
 			}
 			w.Graph[b.Node].Inputs[in] = []any{id, 0}
 		}
@@ -163,6 +173,9 @@ func fill(ctx context.Context, m domain.Model, g map[string]node) error {
 			if _, ok := n.Inputs[k]; ok {
 				continue
 			}
+			if grows(raw) { // a list of inputs, and none is fine
+				continue
+			}
 			d, ok := defaultOf(raw)
 			if !ok {
 				return queue.Permanent{Err: fmt.Errorf("node %s (%s) needs a value for %s", id, n.Class, k)}
@@ -171,6 +184,16 @@ func fill(ctx context.Context, m domain.Model, g map[string]node) error {
 		}
 	}
 	return nil
+}
+
+func grows(raw any) bool {
+	s, ok := raw.([]any)
+	if !ok || len(s) < 2 || s[0] != "COMFY_AUTOGROW_V3" {
+		return false
+	}
+	o, _ := s[1].(map[string]any)
+	t, _ := o["template"].(map[string]any)
+	return t["min"] == float64(0)
 }
 
 func defaultOf(raw any) (any, bool) {

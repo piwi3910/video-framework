@@ -34,6 +34,7 @@ Under **Agents and models**:
 | --- | --- | --- |
 | Renderer | `comfyui`, model `h3-full` (20 steps with the Realism People add-on, best), or `h3-reference-video` (8 steps, quicker) | MiniMax H3, Radeon AI PRO R9700 |
 | Casting | `comfyui`, model `h3-image` | MiniMax H3 Image, same card |
+| Casting (choice) | `comfyui`, model `qwen-image` | Qwen-Image-2.1, makes and edits pictures, up to 10 references |
 | Draft renderer | `comfyui`, model `h3-draft` (8 steps, small) | Same card |
 | Sound | `comfyui`, model `h3-foley` | Same card. Makes the sound from the finished picture |
 | Composer | `comfyui`, model `ace-music`, capability Music | ACE Music v1 Flash, same card |
