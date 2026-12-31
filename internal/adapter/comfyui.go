@@ -259,9 +259,14 @@ func (c ComfyUI) Media(ctx context.Context, m domain.Model, r MediaRequest, resu
 	if w.Kind != r.Kind {
 		return Blob{}, queue.Permanent{Err: fmt.Errorf("workflow %s makes %s, not %s", m.Model, w.Kind, r.Kind)}
 	}
-	id := ""
-	if resume != "" && c.known(ctx, m, resume) {
-		id = resume
+	id, started := "", time.Now()
+	if resume != "" {
+		if ok, since := c.known(ctx, m, resume); ok {
+			id = resume
+			if !since.IsZero() { // otherwise a restart of the app shows a render that seems to begin again
+				started = since
+			}
+		}
 	}
 	if id == "" {
 		names := map[string][]string{}
@@ -301,8 +306,9 @@ func (c ComfyUI) Media(ctx context.Context, m domain.Model, r MediaRequest, resu
 		}
 		id = out.ID
 		progress(0.02, id)
+		started = time.Now()
 	}
-	started, expect := time.Now(), optFloat(m, "expected_s", 200)
+	expect := optFloat(m, "expected_s", 200)
 	misses := 0
 	for {
 		select {
@@ -331,8 +337,10 @@ func (c ComfyUI) Media(ctx context.Context, m domain.Model, r MediaRequest, resu
 		if !done {
 			// ComfyUI reports steps only over a websocket, so this is an estimate from the usual time.
 			progress(min(0.95, 0.02+0.93*time.Since(started).Seconds()/expect), "")
-			if int(time.Since(started).Seconds())%15 == 14 && !c.known(ctx, m, id) {
-				return Blob{}, fmt.Errorf("the ComfyUI server lost this render, probably because it restarted")
+			if int(time.Since(started).Seconds())%15 == 14 {
+				if ok, _ := c.known(ctx, m, id); !ok {
+					return Blob{}, fmt.Errorf("the ComfyUI server lost this render, probably because it restarted")
+				}
 			}
 			continue
 		}
@@ -408,24 +416,32 @@ func (ComfyUI) fetch(ctx context.Context, m domain.Model, h history, save string
 }
 
 // known reports whether the server still has this render queued, running or finished.
-func (ComfyUI) known(ctx context.Context, m domain.Model, id string) bool {
+// known tells whether the server still has a render, and since when if it says so.
+func (ComfyUI) known(ctx context.Context, m domain.Model, id string) (ok bool, since time.Time) {
 	var h map[string]json.RawMessage
 	if call(ctx, m, "GET", "/api/history/"+url.PathEscape(id), nil, &h) == nil && h[id] != nil {
-		return true
+		return true, since
 	}
 	var q struct {
 		Running [][]any `json:"queue_running"`
 		Pending [][]any `json:"queue_pending"`
 	}
 	if err := call(ctx, m, "GET", "/api/queue", nil, &q); err != nil {
-		return true // can't tell, so don't give up on it
+		return true, since // can't tell, so don't give up on it
 	}
 	for _, e := range append(q.Running, q.Pending...) {
 		if len(e) > 1 && e[1] == id {
-			return true
+			if len(e) > 3 {
+				if x, ok := e[3].(map[string]any); ok {
+					if ms, ok := x["create_time"].(float64); ok && ms > 0 {
+						since = time.UnixMilli(int64(ms))
+					}
+				}
+			}
+			return true, since
 		}
 	}
-	return false
+	return false, since
 }
 
 // stop removes the render from the server's queue, or interrupts it, so it doesn't keep the GPU busy.

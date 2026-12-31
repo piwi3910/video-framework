@@ -51,7 +51,7 @@ func (f Fake) Chat(ctx context.Context, m domain.Model, r ChatRequest) (json.Raw
 	switch r.Role {
 	case domain.RoleWriter:
 		if strings.HasPrefix(r.User, "Compare a script with its brief.") {
-			out = map[string]any{"facts": []any{}}
+			out = map[string]any{"facts": []any{}, "things": []any{}}
 			break
 		}
 		if strings.HasPrefix(r.User, "The idea was: ") {
