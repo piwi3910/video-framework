@@ -174,8 +174,8 @@ func isProp(ctx context.Context, l loaded, vs []view, o oddThing) (bool, error) 
 	got, err := chat[struct {
 		Looks string `json:"looks"`
 		Is    string `json:"is"`
-	}](ctx, l, adapter.ChatRequest{Images: []adapter.Blob{vs[at].big}, User: fmt.Sprintf("Somebody noted %s on the %s in this picture: %s. The text of the picture: %s\n\nThese props belong to the scene:\n%s\nlooks: what the thing in the picture looks like. is: the prop that it is, or can be when it is folded, open, seen from the side or only partly seen; \"none\" when it is clearly another thing, or one more beside the prop itself.", article(o.Thing), o.Surface, o.Look, vs[at].framing, list),
-		Schema: inOrder{{"looks", s}, {"is", enum(append(slices.Clone(names), "none")...)}}})
+	}](ctx, l, adapter.ChatRequest{Images: []adapter.Blob{vs[at].big}, User: fmt.Sprintf("Somebody noted %s on the %s in this picture: %s. The text of the picture: %s\n\nThese props belong to the scene:\n%s\nlooks: what the thing in the picture looks like. text_puts: what the text of this picture has somebody put, hold or leave there, or \"nothing\". beside: whether that prop can also be seen, apart from the noted thing. is: the prop that the noted thing stands for. The film draws props a little differently each time, shorter, folded, open or with another handle, so a thing in the place where the text puts a prop is that prop. \"none\" when it is a different kind of thing altogether, such as a flowerpot when the text only has a candle, or one more beside the prop itself.", article(o.Thing), o.Surface, o.Look, vs[at].framing, list),
+		Schema: inOrder{{"looks", s}, {"text_puts", s}, {"beside", enum("yes", "no")}, {"is", enum(append(slices.Clone(names), "none")...)}}})
 	return err == nil && got.Is != "none" && got.Is != "", err
 }
 
