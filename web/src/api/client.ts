@@ -100,6 +100,7 @@ export const api = {
   },
   deleteFile: (id: T.ID, fileId: T.ID) => del<T.LibraryItem>(`/items/${id}/files/${fileId}`),
   approveItem: (id: T.ID) => post<T.LibraryItem>(`/items/${id}/approve`),
+  editPicture: (id: T.ID, fileId: T.ID, body: { note: string; marks?: T.Mark[] } & RunOptions) => post<T.Job>(`/items/${id}/files/${fileId}/edit`, body),
   generatePicture: (id: T.ID, body: { role: T.FileRole; prompt?: string } & RunOptions) => post<T.Job>(`/items/${id}/generate`, body),
 
   buildSet: (id: T.ID, body: { note?: string } & RunOptions) => post<T.Job>(`/items/${id}/set/build`, body),

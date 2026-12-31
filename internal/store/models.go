@@ -202,6 +202,8 @@ var AgentDefaults = map[string]domain.Agent{
 		Instructions: "You plan shots for a short drama. Each shot is one continuous take with one clear action and at most one spoken line per person. Describe only what the camera sees and hears. State what is present and never what is absent. Use physical actions, not feelings held back or avoided. Use library items by their exact names and never describe their looks again. Framing is the shot size and angle, such as medium shot at eye level. Camera is only how the camera moves, or that it holds still. Give each spoken line time to be said."},
 	domain.RoleCasting: {Name: "Casting", Needs: domain.CapImage, MaxAttempts: 2, Description: "Makes reference pictures for library items.",
 		Instructions: "A real photograph, not a render: full-frame camera, 85mm lens, f/5.6, true white balance, no retouching, light grain. Soft light from one side with weak fill, plain light grey background, natural texture."},
+	domain.RolePictureEditor: {Name: "Picture editor", Needs: domain.CapImage, MaxAttempts: 2, Description: "Changes one thing in a picture that is there already, and keeps the rest. Without a model, the Casting agent's model does it.",
+		Instructions: ""},
 	domain.RoleRenderer: {Name: "Renderer", Needs: domain.CapVideo, MaxAttempts: 2, Description: "Renders a take from the shot and its reference pictures.",
 		Instructions: ""},
 	domain.RoleDrafter: {Name: "Draft renderer", Needs: domain.CapVideo, MaxAttempts: 2, Description: "Renders small, quick clips to try a story. They go before finals in the queue.",
@@ -232,7 +234,7 @@ var AgentDefaults = map[string]domain.Agent{
 		Instructions: ""},
 }
 
-var AgentOrder = []string{domain.RoleWriter, domain.RoleCasting, domain.RoleVoiceDesign, domain.RoleVoice, domain.RoleSound, domain.RoleDrafter, domain.RoleRenderer, domain.RoleReviewer, domain.RoleRuleChecker, domain.RoleChecker, domain.RoleRepair, domain.RoleUpscaler, domain.RoleSetBuilder, domain.RoleSetRenderer, domain.RoleComposer, domain.RoleChat}
+var AgentOrder = []string{domain.RoleWriter, domain.RoleCasting, domain.RolePictureEditor, domain.RoleVoiceDesign, domain.RoleVoice, domain.RoleSound, domain.RoleDrafter, domain.RoleRenderer, domain.RoleReviewer, domain.RoleRuleChecker, domain.RoleChecker, domain.RoleRepair, domain.RoleUpscaler, domain.RoleSetBuilder, domain.RoleSetRenderer, domain.RoleComposer, domain.RoleChat}
 
 func (t *T) Agent(role string) (domain.Agent, error) {
 	a, ok := AgentDefaults[role]

@@ -5,13 +5,14 @@ import { api } from '../api/client';
 import type { ItemPatch, RunOptions } from '../api/client';
 import { useAction, useItems, useProject } from '../api/hooks';
 import { keys } from '../api/keys';
-import type { AssetFile, FileRole, ID, LibraryItem } from '../api/types';
+import type { AssetFile, FileRole, ID, LibraryItem, Mark } from '../api/types';
 import { Accordion, Alert, Badge, Button, EmptyState, IconButton, Input, Select, Textarea } from '../azrty';
 import { ErrorNote, Load, Media, Page, Section, UnsavedGuard, useDraft } from '../ui/common';
 import { ago, fileSize, plural } from '../ui/format';
 import { childKinds, FILE_ROLES, isAudioKind, KINDS } from '../ui/labels';
 import { DeleteMenu } from '../ui/delete';
 import { MarkButton } from '../ui/chat';
+import { MarkDialog } from '../ui/annotate';
 import { FormDialog } from '../ui/overlay';
 import { NOW, ScheduleFields, toRunOptions } from '../ui/schedule';
 import { isActive, JobChain } from './jobs';
@@ -88,6 +89,7 @@ function Details({ item, onDirty }: { item: LibraryItem; onDirty: (dirty: boolea
 function RoleSlot({ item, role, files, onDelete }: { item: LibraryItem; role: FileRole; files: AssetFile[]; onDelete: (file: AssetFile) => void }) {
   const input = useRef<HTMLInputElement>(null);
   const upload = useAction((file: File) => api.uploadFile(item.id, role, file), { stale: [keys.item(item.id), keys.items(item.project_id)], done: 'File added' });
+  const [editing, setEditing] = useState<AssetFile | null>(null);
   const accept = role === 'audio' ? 'audio/*' : role === 'other' ? undefined : 'image/*';
   return (
     <li className="az-card st-role">
@@ -108,12 +110,37 @@ function RoleSlot({ item, role, files, onDelete }: { item: LibraryItem; role: Fi
           <figcaption>
             <span className="st-file__name mono" title={file.name}>{file.name}</span>
             <span className="muted">{fileSize(file.size)}</span>
+            {file.mime.startsWith('image/') && <Button size="sm" variant="secondary" icon="sparkles" aria-label={`Edit ${file.name}`} onClick={() => setEditing(file)}>Edit</Button>}
             <MarkButton file={file} label={file.name} />
             <IconButton icon="trash-2" label={`Delete ${file.name}`} onClick={() => onDelete(file)} />
           </figcaption>
         </figure>
       ))}
+      {editing && <EditDialog item={item} file={editing} onClose={() => setEditing(null)} />}
     </li>
+  );
+}
+
+/** Changes one thing in a picture. With marks, everything outside them stays the same to the pixel. */
+function EditDialog({ item, file, onClose }: { item: LibraryItem; file: AssetFile; onClose: () => void }) {
+  const [note, setNote] = useState('');
+  const [marks, setMarks] = useState<Mark[]>([]);
+  const [preview, setPreview] = useState('');
+  const [marking, setMarking] = useState(false);
+  const edit = useAction(() => api.editPicture(item.id, file.id, { note: note.trim(), marks }), { stale: [['jobs'], keys.queue], done: 'Edit queued', shown: true });
+  if (marking) {
+    return <MarkDialog target={{ url: file.url, video: false, time: 0 }} onClose={() => setMarking(false)} onDone={(m) => { setMarks(m.marks); setPreview(m.preview); setMarking(false); }} />;
+  }
+  return (
+    <FormDialog title="Edit picture" submitLabel="Edit" submitIcon="sparkles" disabled={!note.trim()} onSubmit={() => edit.mutateAsync(undefined)} onClose={onClose}
+      description="Changes this picture and keeps the rest. The new picture is used first, and the old one stays beside it until you delete it.">
+      <Textarea label="What should change" rows={3} required value={note} onChange={(e) => setNote(e.target.value)} />
+      <div className="st-inline">
+        <Button type="button" size="sm" variant="secondary" icon="pencil" onClick={() => setMarking(true)}>{marks.length ? 'Mark again' : 'Mark the place'}</Button>
+        <span className="muted">{marks.length ? `${plural(marks.length, 'mark')}. Nothing outside changes` : 'Optional. With a mark, nothing outside it changes'}</span>
+      </div>
+      <img src={preview || file.url} alt="The picture to edit" style={{ maxHeight: 320, objectFit: 'contain' }} />
+    </FormDialog>
   );
 }
 

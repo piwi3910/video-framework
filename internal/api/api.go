@@ -159,6 +159,18 @@ func New(s *store.Store, q *queue.Queue, p *pipeline.Pipeline, web fs.FS) http.H
 		return p.Generate(t, id(r), in.Role, in.Prompt, in.When)
 	})
 
+	handle(a, "POST /api/items/{id}/files/{file}/edit", made, func(t *store.T, r R) (x domain.Job, err error) {
+		var in struct {
+			Note  string        `json:"note"`
+			Marks []domain.Mark `json:"marks"`
+			pipeline.When
+		}
+		if err = body(r, &in); err != nil {
+			return
+		}
+		return p.EditPicture(t, id(r), r.PathValue("file"), in.Note, in.Marks, in.When)
+	})
+
 	handle(a, "GET /api/moves", ok, func(t *store.T, r R) ([]pipeline.Move, error) { return pipeline.Moves, nil })
 	handle(a, "POST /api/items/{id}/sheet", made, func(t *store.T, r R) ([]domain.Job, error) {
 		var w pipeline.When

@@ -42,7 +42,7 @@ type Pipeline struct {
 func New(s *store.Store, q *queue.Queue) *Pipeline {
 	p := &Pipeline{S: s, Q: q}
 	q.Handlers = map[string]queue.Handler{
-		"write": p.write, "plan": p.plan, "reference": p.reference, "voice_sample": p.voiceSample, "posting": p.posting, "prompt": p.prompt, "render": p.render,
+		"write": p.write, "plan": p.plan, "reference": p.reference, "picture_edit": p.pictureEdit, "voice_sample": p.voiceSample, "posting": p.posting, "prompt": p.prompt, "render": p.render,
 		"review": p.review, "watch": p.watch, "continuity": p.continuity, "reword": p.reword, "weigh": p.weighAgain, "film_check": p.filmCheck, "rules": p.rules, "check": p.check, "decide": p.decide, "repair": p.repair,
 		"chat": p.chat, "voice": p.speech, "sound": p.sound, "resound": p.sound, "upscale": p.upscale,
 	}
