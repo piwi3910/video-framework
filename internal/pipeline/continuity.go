@@ -114,6 +114,7 @@ func (p *Pipeline) continuity(ctx context.Context, r queue.Run) (res queue.Resul
 		shot   domain.Shot
 		scene  domain.Scene
 		places []string
+		props  []prop
 	}
 	es := []entry{}
 	err = p.S.Do(ctx, func(t *store.T) error {
@@ -134,7 +135,7 @@ func (p *Pipeline) continuity(ctx context.Context, r queue.Run) (res queue.Resul
 			if err != nil {
 				return err
 			}
-			es = append(es, entry{k, s, c, placesOf(refs)})
+			es = append(es, entry{k, s, c, placesOf(refs), propsOf(refs)})
 		}
 		return nil
 	})
@@ -170,7 +171,7 @@ func (p *Pipeline) continuity(ctx context.Context, r queue.Run) (res queue.Resul
 			if b, err = p.framesBetween(ctx, *e.take.Media, mid, mid+0.2, 1, looseWidth); err != nil {
 				return res, err
 			}
-			views = append(views, view{still: x, big: b[0], places: e.places})
+			views = append(views, view{still: x, big: b[0], places: e.places, props: e.props})
 		}
 	}
 	l.agent.Instructions = ""

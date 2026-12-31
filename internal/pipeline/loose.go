@@ -19,10 +19,14 @@ const (
 	looseMost  = 4 // things of one place that are looked into
 )
 
+// prop is a thing that belongs to the story.
+type prop struct{ name, look string }
+
 type view struct {
 	still
 	big    adapter.Blob
 	places []string // the places in the references of its shot
+	props  []prop   // and the props
 	Tops   []string `json:"surfaces"`
 	Things []struct {
 		Thing string `json:"thing"`
@@ -95,6 +99,11 @@ func (p *Pipeline) looseIn(ctx context.Context, l loaded, vs []view) ([]Break, e
 			fmt.Fprintf(&q, "%d. %s\n", i+1, v.framing)
 		}
 		s := typ("string")
+		if ok, err := isProp(ctx, l, vs, o); err != nil {
+			return nil, err
+		} else if ok {
+			continue
+		}
 		got, err := chat[struct {
 			Quote string `json:"quote"`
 			Named string `json:"named"`
@@ -135,6 +144,39 @@ func (p *Pipeline) looseIn(ctx context.Context, l loaded, vs []view) ([]Break, e
 		out = append(out, oddOnes(vs, o, with, without)...)
 	}
 	return out, nil
+}
+
+// isProp looks at a thing once more, beside the list of what belongs to the scene. The texts say "bakery peel", the
+// eye says "scoop", and three good takes were thrown away for a thing that was the point of the scene.
+func isProp(ctx context.Context, l loaded, vs []view, o oddThing) (bool, error) {
+	names, list := []string{}, ""
+	for _, v := range vs {
+		for _, p := range v.props {
+			if !slices.Contains(names, p.name) {
+				names = append(names, p.name)
+				list += fmt.Sprintf("- %s: %s\n", p.name, p.look)
+			}
+		}
+	}
+	at := slices.IndexFunc(vs, func(v view) bool { // the view it was noted in
+		n := 0
+		for _, x := range v.Things {
+			if plain(x.Thing) == strings.TrimPrefix(o.Thing, "second ") {
+				n++
+			}
+		}
+		return n > 1 || n == 1 && !strings.HasPrefix(o.Thing, "second ")
+	})
+	if len(names) == 0 || at < 0 {
+		return false, nil
+	}
+	s := typ("string")
+	got, err := chat[struct {
+		Looks string `json:"looks"`
+		Is    string `json:"is"`
+	}](ctx, l, adapter.ChatRequest{Images: []adapter.Blob{vs[at].big}, User: fmt.Sprintf("Somebody noted %s on the %s in this picture: %s. The text of the picture: %s\n\nThese props belong to the scene:\n%s\nlooks: what the thing in the picture looks like. is: the prop that it is, or can be when it is folded, open, seen from the side or only partly seen; \"none\" when it is clearly another thing, or one more beside the prop itself.", article(o.Thing), o.Surface, o.Look, vs[at].framing, list),
+		Schema: inOrder{{"looks", s}, {"is", enum(append(slices.Clone(names), "none")...)}}})
+	return err == nil && got.Is != "none" && got.Is != "", err
 }
 
 // candidates lists every kind of thing that is noted in some views and not in others where its surface can be seen.
@@ -247,6 +289,16 @@ func placesOf(refs []RefItem) []string {
 	for _, r := range refs {
 		if r.Item.Kind == domain.KindPlace {
 			out = append(out, r.Item.ID)
+		}
+	}
+	return out
+}
+
+func propsOf(refs []RefItem) []prop {
+	out := []prop{}
+	for _, r := range refs {
+		if r.Item.Kind == domain.KindProp {
+			out = append(out, prop{r.Item.Name, noStop(r.Version.Description)})
 		}
 	}
 	return out
