@@ -379,7 +379,9 @@ var (
 
 // inHand tells whether a cut only begins a moment later than planned, with the thing in the hand. Every film cuts into
 // a movement like that, and a good take was once refused for it.
-func inHand(planned, seen string) bool { return takesOut.MatchString(planned) && holding.MatchString(seen) }
+func inHand(planned, seen string) bool {
+	return takesOut.MatchString(planned) && holding.MatchString(seen)
+}
 
 // lookAgain asks one question about one claim, and wants to hear what speaks for the take first. When the answer goes
 // against the take it is asked once more with every second frame, because a verdict that hangs on the choice of frames
