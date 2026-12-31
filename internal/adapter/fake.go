@@ -153,6 +153,8 @@ func practiceWatch(m domain.Model, r ChatRequest) (any, bool) {
 	switch {
 	case strings.Contains(r.User, "one uncut piece of film"):
 		return map[string]any{"seen": "A woman looks up."}, true
+	case strings.Contains(r.User, "the empty room the scene plays in"):
+		return map[string]any{"behind": "a wall", "room": "a wall", "which": "same"}, true
 	case strings.Contains(r.User, "surfaces: the tables"):
 		return map[string]any{"surfaces": []any{}, "things": []any{}}, true
 	case strings.Contains(r.User, "must be true in the last picture"):

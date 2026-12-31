@@ -190,12 +190,17 @@ func (p *Pipeline) compare(ctx context.Context, r queue.Run, l loaded) (res Watc
 		if err != nil {
 			return res, err
 		}
+		if m, err := p.sameRoom(ctx, ll, end, l.take.Spec, i, l.refs); err != nil {
+			return res, err
+		} else if m != nil {
+			wrong = append(wrong, *m)
+		}
 		for _, m := range append(got.Misses, wrong...) {
 			m.Cut = 0
 			if len(l.take.Spec.Cuts) > 0 {
 				m.Cut = i + 1
 			}
-			if glance.MatchString(m.Planned) {
+			if m.Kind != "room" && glance.MatchString(m.Planned) {
 				m.Weight, m.Repeated = "small", false
 			}
 			if m.Weight == "story" && !m.Repeated { // a second, separate look at this one thing
@@ -246,6 +251,36 @@ func (p *Pipeline) factsFor(ctx context.Context, l loaded, k domain.Take, c doma
 		Schema: inOrder{{"facts", arr(inOrder{{"fact", s}, {"opposite", s}})}}})
 	out.Facts = plan.Facts[:min(4, len(plan.Facts))]
 	return out, err
+}
+
+// sameRoom compares a cut with the plate it was made from. Once a man stood in front of the grey wall of his studio
+// photo in the middle of a kitchen scene, and every other check was content.
+func (p *Pipeline) sameRoom(ctx context.Context, l loaded, fr []adapter.Blob, spec domain.ShotSpec, cut int, refs []RefItem) (*Miss, error) {
+	place, plates, per := views(spec, refs)
+	if place == nil || cut >= len(per) || per[cut] < 0 || len(fr) == 0 {
+		return nil, nil
+	}
+	plate, err := p.blobs(plates[per[cut] : per[cut]+1])
+	if err != nil {
+		return nil, err
+	}
+	if plate[0], err = adapter.Shrink(ctx, plate[0], viewPixels); err != nil {
+		return nil, err
+	}
+	s, behind := typ("string"), ""
+	for _, f := range []adapter.Blob{fr[len(fr)-1], fr[0]} {
+		x, err := chat[struct {
+			Behind string `json:"behind"`
+			Room   string `json:"room"`
+			Which  string `json:"which"`
+		}](ctx, l, adapter.ChatRequest{Images: []adapter.Blob{f, plate[0]}, User: "The first picture is from a film. The second one is the empty room the scene plays in. behind: what can be seen behind the people in the first picture, its material and pattern. room: the walls of the second picture, their material and pattern. which: \"same\" when the first one can be in that room, also when only a blurred part of its wall can be seen or the angle is another one; \"other\" when it shows another place; \"backdrop\" when it is a plain, empty studio wall that this room doesn't have; \"cannot_tell\" when hardly anything is behind the people.",
+			Schema: inOrder{{"behind", s}, {"room", s}, {"which", enum("same", "other", "backdrop", "cannot_tell")}}})
+		if err != nil || x.Which != "other" && x.Which != "backdrop" {
+			return nil, err
+		}
+		behind = x.Behind
+	}
+	return &Miss{Planned: fmt.Sprintf("The scene plays in %s, and its walls are behind them.", place.Item.Name), Seen: "Behind them: " + behind, Kind: "room", Weight: "story", Repeated: true}, nil
 }
 
 // facts checks each thing by itself. Asked about "the wand hovers above the tiny blue flame" as a whole, the model saw
@@ -322,7 +357,7 @@ func (p *Pipeline) facts(ctx context.Context, l loaded, fr []adapter.Blob, fs []
 
 // The model is told to leave these out and lists them anyway. No film is made again for them.
 var (
-	trivial = regexp.MustCompile(`(?i)\b((right|left|other) hand|(right|left) side|side of the frame|mouth|lips|gaze|looks?|looking|eyes?|faces?|facing|direction|heads?|chin|shoulders?|expression|points (at|to|toward|towards|away)|pointing|stands?|standing|sits?|sitting|light|lighting|candlelight)\b`)
+	trivial = regexp.MustCompile(`(?i)\b((right|left|other) hand|(right|left) side|side of the frame|mouth|lips|nostrils?|breath|breathing|chest|weight|posture|muscles?|brows?|focus|sharp|blurred|behind (her|him|them)|background|gaze|looks?|looking|eyes?|faces?|facing|direction|heads?|chin|shoulders?|expression|points (at|to|toward|towards|away)|pointing|stands?|standing|sits?|sitting|light|lighting|candlelight)\b`)
 	glance  = regexp.MustCompile(`(?i)\b(heads?|eyes?|gaze|looks? (up|down|at|to|toward|towards|away|back)|glances?)\b`)
 	unseen  = regexp.MustCompile(`(?i)\b(not visible|no \w+( \w+){0,4} (is )?visible|isn't visible|out of (the )?(frame|picture)|outside the (frame|picture))\b`)
 )
