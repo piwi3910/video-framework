@@ -190,6 +190,11 @@ func (p *Pipeline) compare(ctx context.Context, r queue.Run, l loaded) (res Watc
 		if err != nil {
 			return res, err
 		}
+		more, err := p.doubles(ctx, ll, end, single(propsOf(l.refs), l.take.Spec.Action+" "+c.Framing+" "+c.Action))
+		if err != nil {
+			return res, err
+		}
+		wrong = append(wrong, more...)
 		if m, err := p.sameRoom(ctx, ll, end, l.take.Spec, i, l.refs); err != nil {
 			return res, err
 		} else if m != nil {
@@ -200,7 +205,7 @@ func (p *Pipeline) compare(ctx context.Context, r queue.Run, l loaded) (res Watc
 			if len(l.take.Spec.Cuts) > 0 {
 				m.Cut = i + 1
 			}
-			if m.Kind != "room" && glance.MatchString(m.Planned) {
+			if m.Kind != "room" && m.Kind != "double" && glance.MatchString(m.Planned) {
 				m.Weight, m.Repeated = "small", false
 			}
 			if m.Weight == "story" && !m.Repeated { // a second, separate look at this one thing
