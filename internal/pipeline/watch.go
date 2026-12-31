@@ -39,7 +39,7 @@ type Miss struct {
 	Repeated bool   `json:"repeated"` // a second look says the same
 }
 type Watch struct {
-	Counted []string  `json:"counted,omitempty"` // how many of each prop, and how it was seen
+	Counted []string  `json:"counted,omitempty"` // whether there is more than one of a prop, and why
 	Seen    []string  `json:"seen"`              // per cut
 	Light   []float64 `json:"light"`             // how bright each cut is, from 0 to 100
 	Misses  []Miss    `json:"misses"`
@@ -119,7 +119,7 @@ func (p *Pipeline) cutTimes(ctx context.Context, k domain.Take) ([]float64, erro
 }
 
 const (
-	watchSee = "You see frames of one uncut piece of film, in order. Say in three to six plain sentences what happens in it. Name every hand you see and what it does, everything that is picked up, put down, held, opened or closed, where people look, and what differs between the first and the last frame. Then say where the light comes from, and whether it looks like day or night. Describe only what is in the frames."
+	watchSee = "You see frames of one uncut piece of film, in order. Say in three to six plain sentences what happens in it. Name every hand you see and what it does, everything that is picked up, put down, held, opened or closed, whether it is the same thing as before or another one like it, where people look, and what differs between the first and the last frame. Then say where the light comes from, and whether it looks like day or night. Describe only what is in the frames."
 	watchAsk = `You compare film with its plan, like a script supervisor on set. You see frames of one uncut piece, in order. They are half a second apart, and the piece is part of a longer shot.
 List under misses what the plan says and these frames don't show, or show otherwise:
 - kind "action": something a person does or something that happens to a thing.
@@ -191,7 +191,7 @@ func (p *Pipeline) compare(ctx context.Context, r queue.Run, l loaded) (res Watc
 		if err != nil {
 			return res, err
 		}
-		more, counted, err := p.doubles(ctx, ll, end, single(propsOf(l.refs), l.take.Spec.Action+" "+c.Framing+" "+c.Action))
+		more, counted, err := p.doubles(ctx, ll, fr, seen.Seen, single(propsOf(l.refs), l.take.Spec.Action+" "+c.Framing+" "+c.Action))
 		if err != nil {
 			return res, err
 		}
