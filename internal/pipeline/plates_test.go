@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"image"
+	"image/color"
 	"image/png"
 	"os"
 	"slices"
@@ -14,7 +15,7 @@ import (
 
 func TestInView(t *testing.T) {
 	set := json.RawMessage(`{"room":{"width":4.5,"depth":4,"height":2.5},"openings":[{"name":"window","wall":"back","center":2.25,"bottom":1.25,"width":0.9,"height":0.95},{"name":"door","wall":"right","center":0.8,"bottom":0,"width":0.75,"height":1.9}],
-"objects":[{"name":"table","at":[2.25,2.3,0],"size":[2,0.85,0.76]}],"cameras":[{"name":"wide","at":[2.25,0.25,1.5],"look_at":[2.25,3,1.15],"lens":24},{"name":"corner","at":[2.6,1.3,1.5],"look_at":[1.0,4,1.7],"lens":70},{"name":"door","at":[2,1.5,1.5],"look_at":[4.5,0.8,1],"lens":35}]}`)
+"objects":[{"name":"table","shape":"table","at":[2.25,2.3,0],"size":[2,0.85,0.76]}],"cameras":[{"name":"wide","at":[2.25,0.25,1.5],"look_at":[2.25,3,1.15],"lens":24},{"name":"corner","at":[2.6,1.3,1.5],"look_at":[1.0,4,1.7],"lens":70},{"name":"door","at":[2,1.5,1.5],"look_at":[4.5,0.8,1],"lens":35}]}`)
 	for camera, want := range map[string][2][]string{"wide": {{"window", "table", "floor"}, {"door"}}, "corner": {{"walls"}, {"window", "door", "table", "floor"}}, "Door": {{"door"}, {"window"}}} {
 		got, err := inView(set, camera, 768, 1344)
 		if err != nil {
@@ -30,6 +31,43 @@ func TestInView(t *testing.T) {
 				t.Errorf("%s has %s: %v", camera, n, got)
 			}
 		}
+	}
+}
+
+func TestFollows(t *testing.T) {
+	set, err := os.ReadFile("../../sets/examples/kitchen.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c roomCode
+	if err := json.Unmarshal(set, &c); err != nil {
+		t.Fatal(err)
+	}
+	grid, err := c.seen(c.Cameras[0].Name, 768, 1344)
+	if err != nil {
+		t.Fatal(err)
+	}
+	draw := func(off int) []byte { // every thing in its own colour
+		im := image.NewRGBA(image.Rect(0, 0, 768, 1344))
+		for y := range 1344 {
+			for x := range 768 {
+				h := 0
+				for _, r := range grid[min(len(grid)-1, (y*len(grid)/1344+off)%len(grid))][x*len(grid[0])/768] {
+					h = h*31 + int(r)
+				}
+				im.Set(x, y, color.RGBA{uint8(h), uint8(h >> 3), uint8(h >> 6), 255})
+			}
+		}
+		var b bytes.Buffer
+		if err := png.Encode(&b, im); err != nil {
+			t.Fatal(err)
+		}
+		return b.Bytes()
+	}
+	good, err1 := follows(draw(0), set, c.Cameras[0].Name)
+	bad, err2 := follows(draw(9), set, c.Cameras[0].Name)
+	if err1 != nil || err2 != nil || good < 1.5*bad || good < 1.8 {
+		t.Errorf("right %.2f, shifted %.2f, %v %v", good, bad, err1, err2)
 	}
 }
 

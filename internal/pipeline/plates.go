@@ -27,7 +27,11 @@ import (
 // The plain picture can't be a reference beside a photo of the place: the photo wins, and all views come out with the
 // photo's own angle. So it goes in alone, as the picture to edit.
 
-const plateRole = "plate"
+const (
+	plateRole  = "plate"
+	plateTries = 5
+	plateFit   = 2.2 // see follows
+)
 
 type plateInput struct {
 	Camera string `json:"camera"`
@@ -100,8 +104,8 @@ type roomCode struct {
 		Center, Bottom, Width, Height float64
 	}
 	Objects []struct {
-		Name     string
-		At, Size [3]float64
+		Name, Shape string
+		At, Size    [3]float64
 	}
 	Cameras []struct {
 		Name string
@@ -162,7 +166,11 @@ func (c roomCode) solids() (out []solid) {
 		out = append(out, solid{name: o.Name, from: a, to: b})
 	}
 	for _, o := range c.Objects {
-		out = append(out, solid{name: o.Name, from: vec{o.At[0] - o.Size[0]/2, o.At[1] - o.Size[1]/2, o.At[2]}, to: vec{o.At[0] + o.Size[0]/2, o.At[1] + o.Size[1]/2, o.At[2] + o.Size[2]}})
+		under := o.At[2]
+		if o.Shape == "table" { // one sees the floor between its legs
+			under += o.Size[2] * 0.85
+		}
+		out = append(out, solid{name: o.Name, from: vec{o.At[0] - o.Size[0]/2, o.At[1] - o.Size[1]/2, under}, to: vec{o.At[0] + o.Size[0]/2, o.At[1] + o.Size[1]/2, o.At[2] + o.Size[2]}})
 	}
 	return
 }
@@ -244,6 +252,7 @@ func inView(set json.RawMessage, camera string, w, h int) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	least := len(grid) * len(grid[0]) / 25 // naming a sliver draws the whole thing
 	count := map[string]int{}
 	for _, row := range grid {
 		for _, n := range row {
@@ -252,16 +261,79 @@ func inView(set json.RawMessage, camera string, w, h int) ([]string, error) {
 	}
 	out := []string{}
 	for _, s := range c.solids() {
-		if count[s.name] >= 4 && !slices.Contains(out, s.name) {
+		if count[s.name] >= least && !slices.Contains(out, s.name) {
 			out = append(out, s.name)
 		}
 	}
 	for _, n := range []string{"floor", "ceiling", "walls"} {
-		if count[n] >= 4 {
+		if count[n] >= least {
 			out = append(out, n)
 		}
 	}
 	return out, nil
+}
+
+// follows measures how well a plate keeps to its set: how much the colours change where one thing ends and another
+// begins, compared with the changes inside things. Around 1 the edges are somewhere else. 0 means that the view has
+// too few edges to tell.
+func follows(plate []byte, set json.RawMessage, camera string) (float64, error) {
+	im, _, err := image.Decode(bytes.NewReader(plate))
+	if err != nil {
+		return 0, err
+	}
+	var c roomCode
+	if err := json.Unmarshal(set, &c); err != nil {
+		return 0, err
+	}
+	b := im.Bounds()
+	grid, err := c.seen(camera, b.Dx(), b.Dy())
+	if err != nil {
+		return 0, err
+	}
+	ny, nx := len(grid), len(grid[0])
+	mean := func(x, y int) (v vec) {
+		n := 0.0
+		for py := b.Min.Y + y*b.Dy()/ny; py < b.Min.Y+(y+1)*b.Dy()/ny; py += 2 {
+			for px := b.Min.X + x*b.Dx()/nx; px < b.Min.X+(x+1)*b.Dx()/nx; px += 2 {
+				r, g, bl, _ := im.At(px, py).RGBA()
+				v[0], v[1], v[2], n = v[0]+float64(r>>8), v[1]+float64(g>>8), v[2]+float64(bl>>8), n+1
+			}
+		}
+		return vec{v[0] / n, v[1] / n, v[2] / n}
+	}
+	cell := make([][]vec, ny)
+	for y := range cell {
+		for x := range nx {
+			cell[y] = append(cell[y], mean(x, y))
+		}
+	}
+	var edge, inside, ne, ni float64
+	pair := func(y, x, v, u int) {
+		if v+(v-y) >= ny || u+(u-x) >= nx || y-(v-y) < 0 || x-(u-x) < 0 {
+			return
+		}
+		// One cell further on both sides, because an edge can run through the cells beside it.
+		d := minus(cell[y-(v-y)][x-(u-x)], cell[v+(v-y)][u+(u-x)])
+		if l := math.Sqrt(dot(d, d)); grid[y][x] != grid[v][u] {
+			edge, ne = edge+l, ne+1
+		} else {
+			inside, ni = inside+l, ni+1
+		}
+	}
+	for y := range ny {
+		for x := range nx {
+			if y+1 < ny {
+				pair(y, x, y+1, x)
+			}
+			if x+1 < nx {
+				pair(y, x, y, x+1)
+			}
+		}
+	}
+	if ne < 10 || ni == 0 || inside == 0 {
+		return 0, nil
+	}
+	return edge / ne / (inside / ni), nil
 }
 
 // swatches cuts a square of each surface out of a finished plate and puts them side by side. A whole plate as a
@@ -332,7 +404,7 @@ func swatches(plate []byte, set json.RawMessage, camera string, names []string) 
 }
 
 func platePrompt(names []string, looks, style, note string) string {
-	s := fmt.Sprintf("Edit : turn this plain 3D render into a real photograph of the same place, taken from the same spot. Keep the exact camera angle, perspective, crop and room shape, and the position, size, outline and number of everything in the picture: %s. Change only the plain surfaces, into real materials in real light: %s. The place is empty of people. Everything that is bare in the render stays bare.", strings.Join(names, ", "), noStop(looks))
+	s := fmt.Sprintf("Edit : turn this plain 3D render into a real photograph of the same place, taken from the same spot, so that the photo laid over the render has every edge in the same place. Keep the exact camera angle, perspective, crop and room shape, and the position, size, outline and number of everything in the picture: %s. Change only the plain surfaces, into real materials in real light: %s. The place is empty of people. Everything that is bare in the render stays bare.", strings.Join(names, ", "), noStop(looks))
 	if note != "" {
 		s += " " + sentence(note)
 	}
@@ -452,12 +524,45 @@ func (p *Pipeline) plate(ctx context.Context, r queue.Run) (res queue.Result, er
 			}
 		}
 	}
-	f, err := p.media(ctx, r, l, m, filepath.Join("library", store.Slug(i.Kind+"-"+i.Name)), plateRole)
-	if err != nil {
-		return
+	// The image model keeps to the render most of the time. The best of a few tries counts.
+	var f domain.AssetFile
+	var fit float64
+	fits := []float64{}
+	for try := range plateTries {
+		if try > 0 {
+			m.Seed = seed()
+			r.Job.ExternalID = ""
+		}
+		x, err := p.media(ctx, r, l, m, filepath.Join("library", store.Slug(i.Kind+"-"+i.Name)), plateRole)
+		if err != nil {
+			if f.ID != "" {
+				p.S.RemoveFile(f)
+			}
+			return res, err
+		}
+		b, err := p.blobs([]domain.AssetFile{x})
+		if err != nil {
+			return res, err
+		}
+		now, err := follows(b[0].Data, i.Latest.Set, in.Camera)
+		if err != nil {
+			return res, err
+		}
+		fits = append(fits, round3(now))
+		if f.ID == "" || now > fit {
+			if f.ID != "" {
+				p.S.RemoveFile(f)
+			}
+			f, fit = x, now
+		} else {
+			p.S.RemoveFile(x)
+		}
+		if fit == 0 || fit >= plateFit {
+			break
+		}
 	}
 	f.Name = in.Camera
-	return queue.Result{Output: map[string]any{"prompt": m.Prompt, "seed": m.Seed, "file": f.Name, "set": plain.Name}, Apply: func(t *store.T) error {
+	return queue.Result{Output: map[string]any{"prompt": m.Prompt, "seed": m.Seed, "file": f.Name, "set": plain.Name, "fits": fits}, Apply: func(t *store.T) error {
 		_, err := t.AttachFile(i.ID, plateRole, f)
 		return err
 	}}, nil
