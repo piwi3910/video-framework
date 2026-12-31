@@ -30,7 +30,7 @@ import (
 const (
 	plateRole  = "plate"
 	plateTries = 5
-	plateFit   = 2.2 // see follows
+	plateFit   = 1.8 // see follows
 )
 
 type plateInput struct {
@@ -445,10 +445,10 @@ func (p *Pipeline) materials(ctx context.Context, i domain.LibraryItem, names []
 		all = append(all, o.Name)
 	}
 	s, props := typ("string"), inOrder{}
-	for _, n := range append(slices.Clone(all), "daylight") {
+	for _, n := range append(slices.Clone(all), "light") {
 		props = append(props, field{n, s})
 	}
-	got, err := chat[map[string]string](ctx, l, adapter.ChatRequest{User: fmt.Sprintf("A place in a film: %s\n\nThe image model needs the surface of these things: %s. For each one write its material, colour and wear in 4 to 12 words, as a label on a sample of that material would. For a window: its frame, the pattern of its panes and the sky outside. Name nothing else that is in the place, no other object and no opening. daylight: the colour and strength of the daylight and the time of day, in up to 8 words.", i.Latest.Description, strings.Join(all, ", ")), Schema: props})
+	got, err := chat[map[string]string](ctx, l, adapter.ChatRequest{User: fmt.Sprintf("A place in a film: %s\n\nThe image model needs the surface of these things: %s. For each one write its material, colour and wear in 4 to 12 words, as a label on a sample of that material would. For a window: its frame, the pattern of its panes and the sky outside. Name nothing else that is in the place, no other object and no opening. light: the colour and strength of the light that falls on these surfaces, in up to 6 words, such as \"soft dim blue light\". It has no source, no sky and no time of day.", i.Latest.Description, strings.Join(all, ", ")), Schema: props})
 	if err != nil {
 		return "", err
 	}
@@ -458,7 +458,7 @@ func (p *Pipeline) materials(ctx context.Context, i domain.LibraryItem, names []
 			out = append(out, n+" — "+x)
 		}
 	}
-	return strings.Join(append(out, noStop(got["daylight"])), "; "), nil
+	return strings.Join(append(out, noStop(got["light"])), "; "), nil
 }
 
 func (p *Pipeline) plate(ctx context.Context, r queue.Run) (res queue.Result, err error) {
