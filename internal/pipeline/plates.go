@@ -1,10 +1,14 @@
 package pipeline
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
+	"image"
+	_ "image/jpeg"
+	"image/png"
 	"math"
 	"path/filepath"
 	"slices"
@@ -105,84 +109,226 @@ type roomCode struct {
 	}
 }
 
-// inView names the openings and objects that a camera sees a real part of. Naming what is outside the picture
-// draws it: a view of a bare wall came out with the windows, the table and the herbs of the whole room.
+type vec = [3]float64
+
+// lens is a camera of a set as far as projecting points needs it.
+type lens struct {
+	at, front, right, up vec
+	hx, hy               float64 // half the picture at a distance of 1
+}
+
+func minus(a, b vec) vec   { return vec{a[0] - b[0], a[1] - b[1], a[2] - b[2]} }
+func dot(a, b vec) float64 { return a[0]*b[0] + a[1]*b[1] + a[2]*b[2] }
+func cross(a, b vec) vec {
+	return vec{a[1]*b[2] - a[2]*b[1], a[2]*b[0] - a[0]*b[2], a[0]*b[1] - a[1]*b[0]}
+}
+func unit(a vec) vec { l := math.Sqrt(dot(a, a)); return vec{a[0] / l, a[1] / l, a[2] / l} }
+
+func (c roomCode) lens(camera string, w, h int) (l lens, err error) {
+	for _, x := range c.Cameras {
+		if !strings.EqualFold(x.Name, camera) {
+			continue
+		}
+		l = lens{at: x.At, front: unit(minus(x.LookAt, x.At)), right: vec{1, 0, 0}}
+		if math.Abs(l.front[2]) < 0.999 {
+			l.right = unit(cross(l.front, vec{0, 0, 1}))
+		}
+		l.up = cross(l.right, l.front)
+		half := 18 / x.Lens // the long side of the picture is 36 mm
+		l.hx, l.hy = half*float64(w)/float64(max(w, h)), half*float64(h)/float64(max(w, h))
+		return l, nil
+	}
+	return l, domain.Bad("The set has no camera called %q.", camera)
+}
+
+type solid struct {
+	name     string
+	from, to vec
+}
+
+// solids are the openings and the objects as boxes. Openings are as thick as a wall.
+func (c roomCode) solids() (out []solid) {
+	const deep = 0.02
+	for _, o := range c.Openings {
+		a, b := vec{o.Center - o.Width/2, -deep, o.Bottom}, vec{o.Center + o.Width/2, deep, o.Bottom + o.Height}
+		switch o.Wall {
+		case "back":
+			a[1], b[1] = c.Room.Depth-deep, c.Room.Depth+deep
+		case "left":
+			a, b = vec{-deep, a[0], a[2]}, vec{deep, b[0], b[2]}
+		case "right":
+			a, b = vec{c.Room.Width - deep, a[0], a[2]}, vec{c.Room.Width + deep, b[0], b[2]}
+		}
+		out = append(out, solid{name: o.Name, from: a, to: b})
+	}
+	for _, o := range c.Objects {
+		out = append(out, solid{name: o.Name, from: vec{o.At[0] - o.Size[0]/2, o.At[1] - o.Size[1]/2, o.At[2]}, to: vec{o.At[0] + o.Size[0]/2, o.At[1] + o.Size[1]/2, o.At[2] + o.Size[2]}})
+	}
+	return
+}
+
+// hit names what a ray through a point of the picture meets first. x and y run from 0 to 1, y downwards.
+func (c roomCode) hit(l lens, solids []solid, x, y float64) string {
+	d := vec{}
+	for i := range 3 {
+		d[i] = l.front[i] + l.right[i]*(2*x-1)*l.hx + l.up[i]*(1-2*y)*l.hy
+	}
+	// The room is hit from the inside.
+	size := vec{c.Room.Width, c.Room.Depth, c.Room.Height}
+	name, far := "walls", math.Inf(1)
+	for i := range 3 {
+		if d[i] == 0 {
+			continue
+		}
+		wall := 0.0
+		if d[i] > 0 {
+			wall = size[i]
+		}
+		if t := (wall - l.at[i]) / d[i]; t > 0 && t < far {
+			far, name = t, "walls"
+			if i == 2 {
+				name = "floor"
+				if d[i] > 0 {
+					name = "ceiling"
+				}
+			}
+		}
+	}
+	for _, s := range solids {
+		near, out := 0.0, math.Inf(1)
+		for i := range 3 {
+			if d[i] == 0 {
+				if l.at[i] < s.from[i] || l.at[i] > s.to[i] {
+					near = math.Inf(1)
+				}
+				continue
+			}
+			a, b := (s.from[i]-l.at[i])/d[i], (s.to[i]-l.at[i])/d[i]
+			near, out = max(near, min(a, b)), min(out, max(a, b))
+		}
+		if near <= out && near > 0 && near < far+0.05 {
+			far, name = near, s.name
+		}
+	}
+	return name
+}
+
+const cells = 48 // rays along the long side of the picture
+
+// seen is what every ray through the picture meets.
+func (c roomCode) seen(camera string, w, h int) (grid [][]string, err error) {
+	l, err := c.lens(camera, w, h)
+	if err != nil {
+		return nil, err
+	}
+	nx, ny := cells*w/max(w, h), cells*h/max(w, h)
+	solids := c.solids()
+	for y := range ny {
+		row := []string{}
+		for x := range nx {
+			row = append(row, c.hit(l, solids, (float64(x)+0.5)/float64(nx), (float64(y)+0.5)/float64(ny)))
+		}
+		grid = append(grid, row)
+	}
+	return
+}
+
+// inView names what a camera sees. Naming what is outside the picture draws it: a view of a bare wall came out with
+// the windows, the table and the herbs of the whole room.
 func inView(set json.RawMessage, camera string, w, h int) ([]string, error) {
 	var c roomCode
 	if err := json.Unmarshal(set, &c); err != nil {
 		return nil, err
 	}
-	n := slices.IndexFunc(c.Cameras, func(x struct {
-		Name string
-		domain.SetCamera
-	}) bool {
-		return strings.EqualFold(x.Name, camera)
-	})
-	if n < 0 {
-		return nil, domain.Bad("The set has no camera called %q.", camera)
+	grid, err := c.seen(camera, w, h)
+	if err != nil {
+		return nil, err
 	}
-	cam := c.Cameras[n]
-	type vec = [3]float64
-	minus := func(a, b vec) vec { return vec{a[0] - b[0], a[1] - b[1], a[2] - b[2]} }
-	dot := func(a, b vec) float64 { return a[0]*b[0] + a[1]*b[1] + a[2]*b[2] }
-	unit := func(a vec) vec { l := math.Sqrt(dot(a, a)); return vec{a[0] / l, a[1] / l, a[2] / l} }
-	cross := func(a, b vec) vec { return vec{a[1]*b[2] - a[2]*b[1], a[2]*b[0] - a[0]*b[2], a[0]*b[1] - a[1]*b[0]} }
-	front := unit(minus(cam.LookAt, cam.At))
-	right := vec{1, 0, 0}
-	if math.Abs(front[2]) < 0.999 {
-		right = unit(cross(front, vec{0, 0, 1}))
+	count := map[string]int{}
+	for _, row := range grid {
+		for _, n := range row {
+			count[n]++
+		}
 	}
-	up := cross(right, front)
-	half := 18 / cam.Lens // the long side of the picture is 36 mm
-	hx, hy := half*float64(w)/float64(max(w, h)), half*float64(h)/float64(max(w, h))
-	sees := func(from, to vec) bool { // a tenth of its points is enough
-		in, all := 0, 0
-		for i := range 5 {
-			for j := range 5 {
-				for k := range 5 {
-					q := vec{}
-					for d, s := range []int{i, j, k} {
-						q[d] = from[d] + (to[d]-from[d])*float64(s)/4
+	out := []string{}
+	for _, s := range c.solids() {
+		if count[s.name] >= 4 && !slices.Contains(out, s.name) {
+			out = append(out, s.name)
+		}
+	}
+	for _, n := range []string{"floor", "ceiling", "walls"} {
+		if count[n] >= 4 {
+			out = append(out, n)
+		}
+	}
+	return out, nil
+}
+
+// swatches cuts a square of each surface out of a finished plate and puts them side by side. A whole plate as a
+// sample of the stone brought its window along.
+func swatches(plate []byte, set json.RawMessage, camera string, names []string) (*adapter.Blob, []string, error) {
+	im, _, err := image.Decode(bytes.NewReader(plate))
+	if err != nil {
+		return nil, nil, err
+	}
+	var c roomCode
+	if err := json.Unmarshal(set, &c); err != nil {
+		return nil, nil, err
+	}
+	w, h := im.Bounds().Dx(), im.Bounds().Dy()
+	grid, err := c.seen(camera, w, h)
+	if err != nil {
+		return nil, nil, err
+	}
+	const side = 512
+	type cut struct {
+		name string
+		at   image.Rectangle
+	}
+	cuts := []cut{}
+	for _, name := range names {
+		best := cut{name: name}
+		for y := range grid { // the largest square that shows nothing else
+			for x := range grid[y] {
+				n := best.at.Dx() + 1
+				for ; y+n <= len(grid) && x+n <= len(grid[y]); n++ {
+					clean := true
+					for i := y; i < y+n && clean; i++ {
+						clean = !slices.ContainsFunc(grid[i][x:x+n], func(s string) bool { return s != name })
 					}
-					all++
-					v := minus(q, cam.At)
-					if z := dot(v, front); z > 0.05 && math.Abs(dot(v, right)/z) < hx && math.Abs(dot(v, up)/z) < hy {
-						in++
+					if !clean {
+						break
 					}
+					best.at = image.Rect(x, y, x+n, y+n)
 				}
 			}
 		}
-		return in*10 >= all
-	}
-	out := []string{}
-	for _, o := range c.Openings {
-		a, b := vec{o.Center - o.Width/2, 0, o.Bottom}, vec{o.Center + o.Width/2, 0, o.Bottom + o.Height}
-		switch o.Wall {
-		case "back":
-			a[1], b[1] = c.Room.Depth, c.Room.Depth
-		case "left":
-			a, b = vec{0, a[0], a[2]}, vec{0, b[0], b[2]}
-		case "right":
-			a, b = vec{c.Room.Width, a[0], a[2]}, vec{c.Room.Width, b[0], b[2]}
-		}
-		if sees(a, b) {
-			out = append(out, o.Name)
+		if best.at.Dx() >= 3 {
+			cuts = append(cuts, best)
 		}
 	}
-	for _, o := range c.Objects {
-		if sees(vec{o.At[0] - o.Size[0]/2, o.At[1] - o.Size[1]/2, o.At[2]}, vec{o.At[0] + o.Size[0]/2, o.At[1] + o.Size[1]/2, o.At[2] + o.Size[2]}) {
-			out = append(out, o.Name)
+	if len(cuts) == 0 {
+		return nil, nil, nil
+	}
+	out := image.NewRGBA(image.Rect(0, 0, side*len(cuts), side))
+	got := []string{}
+	for i, x := range cuts {
+		got = append(got, x.name)
+		cell := float64(w) / float64(len(grid[0]))
+		rim := cell / 2 // what is drawn a little past its place stays out
+		x0, y0 := float64(x.at.Min.X)*cell+rim, float64(x.at.Min.Y)*cell+rim
+		span := float64(x.at.Dx())*cell - 2*rim
+		for yy := range side {
+			for xx := range side {
+				out.Set(i*side+xx, yy, im.At(im.Bounds().Min.X+int(x0+span*float64(xx)/side), im.Bounds().Min.Y+int(y0+span*float64(yy)/side)))
+			}
 		}
 	}
-	for _, x := range []struct {
-		name     string
-		from, to vec
-	}{{"floor", vec{}, vec{c.Room.Width, c.Room.Depth, 0}}, {"ceiling", vec{0, 0, c.Room.Height}, vec{c.Room.Width, c.Room.Depth, c.Room.Height}}} {
-		if sees(x.from, x.to) {
-			out = append(out, x.name)
-		}
+	var b bytes.Buffer
+	if err := png.Encode(&b, out); err != nil {
+		return nil, nil, err
 	}
-	return append(out, "walls"), nil
+	return &adapter.Blob{Mime: "image/png", Data: b.Bytes()}, got, nil
 }
 
 func platePrompt(names []string, looks, style, note string) string {
@@ -287,15 +433,24 @@ func (p *Pipeline) plate(ctx context.Context, r queue.Run) (res queue.Result, er
 		return
 	}
 	m := adapter.MediaRequest{Kind: "image", Prompt: platePrompt(names, looks, l.project.Style, in.Note), Width: q.Width * 3 / 2, Height: q.Height * 3 / 2, Seed: seed()}
-	files := []domain.AssetFile{plain}
+	if m.Images, err = p.blobs([]domain.AssetFile{plain}); err != nil {
+		return
+	}
 	if master := code.Cameras[0].Name; !strings.EqualFold(master, in.Camera) {
 		if f := plateOf(i.Latest, master); f != nil {
-			files = append(files, *f)
-			m.Prompt += " <Picture 1> is the render to change. <Picture 2> is a sample of the materials only: the same stone, wood, plaster, wear and colour of light. Its camera angle, windows, furniture and everything else in it stay out of the picture."
+			b, err := p.blobs([]domain.AssetFile{*f})
+			if err != nil {
+				return res, err
+			}
+			sample, got, err := swatches(b[0].Data, i.Latest.Set, master, names)
+			if err != nil {
+				return res, fmt.Errorf("cut samples out of the first picture: %w", err)
+			}
+			if sample != nil {
+				m.Images = append(m.Images, *sample)
+				m.Prompt += fmt.Sprintf(" <Picture 1> is the render to change. <Picture 2> is a board with samples of the materials, from left to right: %s. Use exactly these materials on the same things in <Picture 1>, at a natural scale. The board itself is not in the picture.", strings.Join(got, ", "))
+			}
 		}
-	}
-	if m.Images, err = p.blobs(files); err != nil {
-		return
 	}
 	f, err := p.media(ctx, r, l, m, filepath.Join("library", store.Slug(i.Kind+"-"+i.Name)), plateRole)
 	if err != nil {

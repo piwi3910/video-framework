@@ -1,7 +1,11 @@
 package pipeline
 
 import (
+	"bytes"
 	"encoding/json"
+	"image"
+	"image/png"
+	"os"
 	"slices"
 	"testing"
 
@@ -26,6 +30,32 @@ func TestInView(t *testing.T) {
 				t.Errorf("%s has %s: %v", camera, n, got)
 			}
 		}
+	}
+}
+
+func TestSwatches(t *testing.T) {
+	im := image.NewRGBA(image.Rect(0, 0, 768, 1344))
+	for i := range im.Pix {
+		im.Pix[i] = 200
+	}
+	var b bytes.Buffer
+	if err := png.Encode(&b, im); err != nil {
+		t.Fatal(err)
+	}
+	set, err := os.ReadFile("../../sets/examples/kitchen.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c roomCode
+	if err := json.Unmarshal(set, &c); err != nil {
+		t.Fatal(err)
+	}
+	sample, got, err := swatches(b.Bytes(), set, c.Cameras[0].Name, []string{"walls", "floor", "nothing"})
+	if err != nil || sample == nil || len(got) == 0 || slices.Contains(got, "nothing") {
+		t.Fatal(got, err)
+	}
+	if x, err := png.DecodeConfig(bytes.NewReader(sample.Data)); err != nil || x.Width != 512*len(got) || x.Height != 512 {
+		t.Error(x, err)
 	}
 }
 
