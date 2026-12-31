@@ -223,6 +223,15 @@ func (p *Pipeline) continuity(ctx context.Context, r queue.Run) (res queue.Resul
 		}
 		r.Progress(float64(min(from+groupMost, len(es)))/float64(len(es)), "")
 	}
+	before, err := p.earlierLooks(ctx, l.project.ID)
+	if err != nil {
+		return
+	}
+	for i, b := range out {
+		if b.Sure && fittedBefore(before, in.Takes, slices.IndexFunc(es, func(e entry) bool { return e.shot.ID == b.Shot }), slices.IndexFunc(es, func(e entry) bool { return e.shot.ID == b.Other }), b) {
+			out[i].Sure = false
+		}
+	}
 	things, err := p.loose(ctx, l, views)
 	if err != nil {
 		return

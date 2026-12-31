@@ -210,6 +210,9 @@ func (p *Pipeline) compare(ctx context.Context, r queue.Run, l loaded) (res Watc
 			if m.Kind != "room" && m.Kind != "double" && glance.MatchString(m.Planned) {
 				m.Weight, m.Repeated = "small", false
 			}
+			if m.Kind == "action" && inHand(m.Planned, m.Seen) {
+				m.Weight, m.Repeated = "small", false
+			}
 			if m.Weight == "story" && !m.Repeated { // a second, separate look at this one thing
 				m.Repeated, err = p.lookAgain(ctx, ll, fr, m)
 				if err != nil {
@@ -368,6 +371,15 @@ var (
 	glance  = regexp.MustCompile(`(?i)\b(heads?|eyes?|gaze|looks? (up|down|at|to|toward|towards|away|back)|glances?)\b`)
 	unseen  = regexp.MustCompile(`(?i)\b(not visible|no \w+( \w+){0,4} (is )?visible|isn't visible|out of (the )?(frame|picture)|outside the (frame|picture))\b`)
 )
+
+var (
+	takesOut = regexp.MustCompile(`(?i)\b(pulls?|takes?|draws?|picks?|fetch(es)?|gets?|brings?|slides?|reach(es)?)\b`)
+	holding  = regexp.MustCompile(`(?i)\balready\b[^.;]*\b(hands?|holds?|holding|held)\b`)
+)
+
+// inHand tells whether a cut only begins a moment later than planned, with the thing in the hand. Every film cuts into
+// a movement like that, and a good take was once refused for it.
+func inHand(planned, seen string) bool { return takesOut.MatchString(planned) && holding.MatchString(seen) }
 
 // lookAgain asks one question about one claim, and wants to hear what speaks for the take first. When the answer goes
 // against the take it is asked once more with every second frame, because a verdict that hangs on the choice of frames
