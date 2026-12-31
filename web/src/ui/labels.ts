@@ -21,7 +21,7 @@ export const childKinds = (kind: ItemKind) => ALL_KINDS.filter((k) => KINDS[k].p
 export const isAudioKind = (kind: ItemKind) => KINDS[kind].roles.includes('audio');
 
 export const FILE_ROLES: Record<FileRole, string> = {
-  front: 'Front', side: 'Side', back: 'Back', full: 'Full', detail: 'Detail', audio: 'Audio', other: 'Other',
+  front: 'Front', side: 'Side', back: 'Back', full: 'Full', detail: 'Detail', audio: 'Audio', plate: 'View of the room', other: 'Other',
 };
 
 export const CAPABILITIES: Record<Capability, string> = {

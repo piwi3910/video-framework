@@ -119,11 +119,18 @@ func BuildPrompt(p domain.Project, spec domain.ShotSpec, refs []RefItem) (out Pr
 		}
 	}
 
+	home, plates, per := views(spec, refs)
+	plates = plates[:min(len(plates), max(0, slots-1))]
+	slots -= len(plates)
+
 	// Hand out the picture slots in rounds, so every item gets one before any gets two.
 	pics := make([][]domain.AssetFile, len(visual))
 	left := make([][]domain.AssetFile, len(visual))
 	for i, r := range visual {
 		for _, f := range r.Version.Files {
+			if f.Role == plateRole || home != nil && r.Item.ID == home.Item.ID { // a photo from another angle would win over the plates
+				continue
+			}
 			if strings.HasPrefix(f.Mime, "image/") {
 				left[i] = append(left[i], f)
 			}
@@ -185,6 +192,24 @@ func BuildPrompt(p domain.Project, spec domain.ShotSpec, refs []RefItem) (out Pr
 			num[i] = append(num[i], fmt.Sprintf("Picture %d", len(out.Pictures)))
 		}
 	}
+	seen := make([]string, len(plates))
+	for n, f := range plates {
+		out.Minor = append(out.Minor, false)
+		out.Pictures = append(out.Pictures, f)
+		seen[n] = fmt.Sprintf("Picture %d", len(out.Pictures))
+		for i := range visual {
+			if visual[i].Item.ID == home.Item.ID {
+				num[i] = append(num[i], seen[n])
+			}
+		}
+	}
+	// where says which plate is behind a cut.
+	where := func(cut int) string {
+		if cut >= len(per) || per[cut] < 0 || per[cut] >= len(seen) {
+			return ""
+		}
+		return fmt.Sprintf(" The room behind them, the furniture and the camera angle are those of <%s>.", seen[per[cut]])
+	}
 	var defs, keep []string
 	room := 0 // the first place
 	for _, r := range visual {
@@ -228,6 +253,18 @@ func BuildPrompt(p domain.Project, spec domain.ShotSpec, refs []RefItem) (out Pr
 			k := "shape, colours and details all retained"
 			if r.Item.Kind == domain.KindCharacter {
 				k = "face, hairstyle and clothing all retained"
+			}
+			if len(plates) > 0 && r.Item.ID == home.Item.ID {
+				for n, x := range seen {
+					in := []string{}
+					for c, v := range per {
+						if v == n {
+							in = append(in, fmt.Sprintf("[Shot %d]", c+1))
+						}
+					}
+					keep = append(keep, fmt.Sprintf("<%s> (image): fully_preserved — the composition anchor of %s: camera angle, perspective, walls, windows and furniture stay exactly where they are in it; the people and things of the shot are added, and the light follows the description.", x, strings.Join(in, " and ")))
+				}
+				continue
 			}
 			if r.Item.Kind == domain.KindPlace { // things that stood in the picture of a room turned up in one cut of six
 				k = "walls, windows, beams, furniture and colours all retained; what stands on tables, shelves and the floor follows the shots described below"
@@ -319,6 +356,7 @@ func BuildPrompt(p domain.Project, spec domain.ShotSpec, refs []RefItem) (out Pr
 	if layout != "" {
 		d.WriteString(" " + layout)
 	}
+	d.WriteString(where(0))
 	for _, l := range spec.Dialogue {
 		if l.Cut <= 1 {
 			say(l)
@@ -332,6 +370,7 @@ func BuildPrompt(p domain.Project, spec domain.ShotSpec, refs []RefItem) (out Pr
 		if c.Camera != "" {
 			d.WriteString(" " + sentence(c.Camera))
 		}
+		d.WriteString(where(i))
 		for _, l := range spec.Dialogue {
 			if l.Cut == i+1 {
 				say(l)

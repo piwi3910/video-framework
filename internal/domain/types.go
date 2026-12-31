@@ -33,7 +33,7 @@ const (
 )
 
 var Kinds = []string{KindCharacter, KindVoice, KindOutfit, KindJewellery, KindProp, KindPlace, KindStyle, KindSound}
-var FileRoles = []string{"front", "side", "back", "full", "detail", "audio", "other"}
+var FileRoles = []string{"front", "side", "back", "full", "detail", "audio", "plate", "other"}
 
 type AssetFile struct {
 	ID     string `json:"id"`
@@ -126,6 +126,7 @@ type Cut struct {
 	Framing string  `json:"framing"`
 	Camera  string  `json:"camera"`
 	Action  string  `json:"action"`
+	View    string  `json:"view,omitempty"` // a camera of the place's set that has a plate
 }
 
 type ShotSpec struct {
@@ -136,6 +137,7 @@ type ShotSpec struct {
 	Sound     string         `json:"sound"`
 	DurationS float64        `json:"duration_s"`
 	Staging   *Staging       `json:"staging,omitempty"`
+	View      string         `json:"view,omitempty"` // like the view of a cut, for a shot without cuts
 	Cuts      []Cut          `json:"cuts,omitempty"` // empty for one camera position. Action then sums the shot up
 }
 

@@ -5,7 +5,7 @@ export type Time = string; // RFC 3339, UTC
 export interface Project { id: ID; slug: string; name: string; description: string; style: string; aspect: string; language: string; created_at: Time; updated_at: Time }
 
 export type ItemKind = 'character' | 'voice' | 'outfit' | 'jewellery' | 'prop' | 'place' | 'style' | 'sound';
-export type FileRole = 'front' | 'side' | 'back' | 'full' | 'detail' | 'audio' | 'other';
+export type FileRole = 'front' | 'side' | 'back' | 'full' | 'detail' | 'audio' | 'plate' | 'other';
 export interface AssetFile { id: ID; role: FileRole; name: string; mime: string; size: number; sha256: string; url: string }
 /** Approved versions never change. Editing an approved item starts a new draft. */
 export interface ItemVersion { id: ID; item_id: ID; number: number; status: 'draft' | 'approved'; description: string; rules: string[]; files: AssetFile[]; note: string; created_at: Time; /** only a place has one */ set: SetCode | null }
@@ -16,7 +16,7 @@ export interface Episode { id: ID; project_id: ID; number: number; title: string
 export interface Scene { id: ID; episode_id: ID; number: number; title: string; description: string }
 
 export interface DialogueLine { speaker_item_id: ID; line: string; manner: string; /** from 1, when the shot has cuts */ cut?: number }
-export interface Cut { seconds: number; framing: string; camera: string; action: string }
+export interface Cut { seconds: number; framing: string; camera: string; action: string; /** a camera of the set of the place that has a picture */ view?: string }
 export interface ShotSpec { action: string; framing: string; camera: string; dialogue: DialogueLine[]; sound: string; duration_s: number; /** used while a pinned place has a set */ staging?: Staging | null; /** empty for one camera position */ cuts?: Cut[] }
 /** Shots pin an exact item version, so a finished episode never changes by itself. */
 export interface ShotRef { item_id: ID; version_id: ID; item_name: string; kind: ItemKind; version_number: number; outdated: boolean }

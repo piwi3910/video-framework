@@ -48,7 +48,7 @@ func New(s *store.Store, q *queue.Queue) *Pipeline {
 	}
 	q.Handlers["export"] = p.export
 	q.Handlers["score"], q.Handlers["music"] = p.score, p.compose
-	q.Handlers["set_build"], q.Handlers["set_render"] = p.buildSet, p.renderSet
+	q.Handlers["set_build"], q.Handlers["set_render"], q.Handlers["plate"] = p.buildSet, p.renderSet, p.plate
 	q.OnFailed = p.failed
 	return p
 }
@@ -1207,7 +1207,7 @@ func (p *Pipeline) Generate(t *store.T, itemID, role, prompt string, w When) (do
 	if i.Kind == domain.KindVoice && role == "audio" {
 		return p.designVoice(t, i, prompt, w)
 	}
-	if role == "audio" || !slices.Contains(domain.FileRoles, role) {
+	if role == "audio" || role == plateRole || !slices.Contains(domain.FileRoles, role) {
 		return domain.Job{}, domain.Bad("Choose which picture to make: front, side, back, full, detail or other.")
 	}
 	if i.Kind == domain.KindVoice || i.Kind == domain.KindSound {

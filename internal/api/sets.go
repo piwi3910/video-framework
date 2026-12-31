@@ -26,6 +26,17 @@ func (a *server) setRoutes() {
 		}
 		return a.p.BuildSet(t, r.PathValue("id"), in.Note, in.When)
 	})
+	handle(a, "POST /api/items/{id}/set/plates", http.StatusCreated, func(t *store.T, r *http.Request) (x []domain.Job, err error) {
+		var in struct {
+			Cameras []string `json:"cameras"`
+			Note    string   `json:"note"`
+			pipeline.When
+		}
+		if err = body(r, &in); err != nil {
+			return
+		}
+		return a.p.Plates(t, r.PathValue("id"), in.Cameras, in.Note, in.When)
+	})
 	a.mu.HandleFunc("PUT /api/items/{id}/set", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Set json.RawMessage `json:"set"`
