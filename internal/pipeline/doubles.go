@@ -30,7 +30,7 @@ func single(ps []prop, text string) (out []prop) {
 
 // doubles counts the props. A man once put one letter on a bench and then a second one on top of it. The description
 // said so, and still the take passed: asked whether the letter lies on the bench, the answer is yes.
-func (p *Pipeline) doubles(ctx context.Context, l loaded, fr []adapter.Blob, ps []prop) (out []Miss, err error) {
+func (p *Pipeline) doubles(ctx context.Context, l loaded, fr []adapter.Blob, ps []prop) (out []Miss, noted []string, err error) {
 	s := typ("string")
 	for _, x := range ps {
 		where, twice := "", 0
@@ -45,8 +45,9 @@ func (p *Pipeline) doubles(ctx context.Context, l loaded, fr []adapter.Blob, ps 
 			}](ctx, l, adapter.ChatRequest{Images: images, User: fmt.Sprintf("Pictures from the end of one piece of film. In the story there is exactly one %s: %s. Look at the last picture. each: every separate %s that can be seen in it, one by one, with its place, shape and which edges and corners belong to it. One thing that is folded, bent, open, cut off by the frame or mirrored in a shiny surface is still one. Two that lie on top of each other, with corners or edges that can't belong to the same one, are two. count: how many there are, 0 when none can be seen.", x.name, x.look, x.name),
 				Schema: inOrder{{"each", arr(s)}, {"count", typ("integer")}}})
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
+			noted = append(noted, fmt.Sprintf("%s: %d: %s", x.name, a.Count, strings.Join(a.Each, "; ")))
 			if a.Count < 2 {
 				break
 			}
