@@ -100,7 +100,7 @@ func (p *Pipeline) chooseViews(ctx context.Context, r queue.Run) (res queue.Resu
 			Why  string `json:"why"`
 			View string `json:"view"`
 		} `json:"cuts"`
-	}](ctx, l, adapter.ChatRequest{Images: images, User: fmt.Sprintf("The pictures show one empty room from fixed camera positions, in this order: %s.\n\nThe cuts of a shot that plays in it:\n%s\nChoose for every cut the picture that will be behind the people. One person at one spot always gets the same picture. People who face each other get different ones, and who is on the left of the wide picture is seen in the picture of the left side. A cut that shows several people or the whole room gets the widest. \"none\" when the cut plays elsewhere, or when a thing fills the whole picture. why: a few words.", strings.Join(names, ", "), q.String()),
+	}](ctx, l, adapter.ChatRequest{Images: images, User: fmt.Sprintf("The pictures show one empty room from fixed camera positions, in this order: %s.\n\nThe cuts of a shot that plays in it:\n%s\nChoose for every cut the picture that will be behind the people. One person at one spot always gets the same picture. People who face each other get different ones. The name of a picture says what it shows: \"left person\" shows the left part of the room, which is behind whoever sits or stands on the left, and \"right person\" the right part. A cut that shows several people or the whole room gets the widest. \"none\" when the cut plays elsewhere, or when a thing fills the whole picture. why: a few words.", strings.Join(names, ", "), q.String()),
 		Schema: inOrder{{"cuts", arr(inOrder{{"cut", typ("integer")}, {"why", str}, {"view", enum(append(slices.Clone(names), "none")...)}})}}})
 	if err != nil {
 		return
