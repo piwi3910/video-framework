@@ -37,10 +37,8 @@ type Staging struct {
 
 // SetCode is the part of a set that the studio itself reads. The sets service checks the rest.
 type SetCode struct {
-	Marks    []struct{ Name string }
-	Cameras  []struct{ Name string }
-	Openings []struct{ Name string }
-	Objects  []struct{ Name string }
+	Marks   []struct{ Name string }
+	Cameras []struct{ Name string }
 }
 
 func (v ItemVersion) HasSet() bool {

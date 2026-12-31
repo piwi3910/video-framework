@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -78,18 +79,107 @@ func plateOf(v domain.ItemVersion, camera string) *domain.AssetFile {
 	return nil
 }
 
-func platePrompt(i domain.LibraryItem, code domain.SetCode, style, note string) string {
-	names := []string{}
-	for _, l := range [][]struct{ Name string }{code.Openings, code.Objects} {
-		for _, x := range l {
-			names = append(names, x.Name)
+// roomCode is what tells what a camera sees.
+type roomCode struct {
+	Room struct {
+		Width, Depth, Height float64
+	}
+	Openings []struct {
+		Name, Wall                    string
+		Center, Bottom, Width, Height float64
+	}
+	Objects []struct {
+		Name     string
+		At, Size [3]float64
+	}
+	Cameras []struct {
+		Name string
+		domain.SetCamera
+	}
+}
+
+// inView names the openings and objects that a camera sees a real part of. Naming what is outside the picture
+// draws it: a view of a bare wall came out with the windows, the table and the herbs of the whole room.
+func inView(set json.RawMessage, camera string, w, h int) ([]string, error) {
+	var c roomCode
+	if err := json.Unmarshal(set, &c); err != nil {
+		return nil, err
+	}
+	n := slices.IndexFunc(c.Cameras, func(x struct {
+		Name string
+		domain.SetCamera
+	}) bool {
+		return strings.EqualFold(x.Name, camera)
+	})
+	if n < 0 {
+		return nil, domain.Bad("The set has no camera called %q.", camera)
+	}
+	cam := c.Cameras[n]
+	type vec = [3]float64
+	minus := func(a, b vec) vec { return vec{a[0] - b[0], a[1] - b[1], a[2] - b[2]} }
+	dot := func(a, b vec) float64 { return a[0]*b[0] + a[1]*b[1] + a[2]*b[2] }
+	unit := func(a vec) vec { l := math.Sqrt(dot(a, a)); return vec{a[0] / l, a[1] / l, a[2] / l} }
+	cross := func(a, b vec) vec { return vec{a[1]*b[2] - a[2]*b[1], a[2]*b[0] - a[0]*b[2], a[0]*b[1] - a[1]*b[0]} }
+	front := unit(minus(cam.LookAt, cam.At))
+	right := vec{1, 0, 0}
+	if math.Abs(front[2]) < 0.999 {
+		right = unit(cross(front, vec{0, 0, 1}))
+	}
+	up := cross(right, front)
+	half := 18 / cam.Lens // the long side of the picture is 36 mm
+	hx, hy := half*float64(w)/float64(max(w, h)), half*float64(h)/float64(max(w, h))
+	sees := func(from, to vec) bool { // a tenth of its points is enough
+		in, all := 0, 0
+		for i := range 5 {
+			for j := range 5 {
+				for k := range 5 {
+					q := vec{}
+					for d, s := range []int{i, j, k} {
+						q[d] = from[d] + (to[d]-from[d])*float64(s)/4
+					}
+					all++
+					v := minus(q, cam.At)
+					if z := dot(v, front); z > 0.05 && math.Abs(dot(v, right)/z) < hx && math.Abs(dot(v, up)/z) < hy {
+						in++
+					}
+				}
+			}
+		}
+		return in*10 >= all
+	}
+	out := []string{}
+	for _, o := range c.Openings {
+		a, b := vec{o.Center - o.Width/2, 0, o.Bottom}, vec{o.Center + o.Width/2, 0, o.Bottom + o.Height}
+		switch o.Wall {
+		case "back":
+			a[1], b[1] = c.Room.Depth, c.Room.Depth
+		case "left":
+			a, b = vec{0, a[0], a[2]}, vec{0, b[0], b[2]}
+		case "right":
+			a, b = vec{c.Room.Width, a[0], a[2]}, vec{c.Room.Width, b[0], b[2]}
+		}
+		if sees(a, b) {
+			out = append(out, o.Name)
 		}
 	}
-	keep := "the walls, the floor and the ceiling"
-	if len(names) > 0 {
-		keep += ", " + strings.Join(names, ", ")
+	for _, o := range c.Objects {
+		if sees(vec{o.At[0] - o.Size[0]/2, o.At[1] - o.Size[1]/2, o.At[2]}, vec{o.At[0] + o.Size[0]/2, o.At[1] + o.Size[1]/2, o.At[2] + o.Size[2]}) {
+			out = append(out, o.Name)
+		}
 	}
-	s := fmt.Sprintf("Edit : turn this plain 3D render into a real photograph of the same place, taken from the same spot. Keep the exact camera angle, perspective, crop and room shape, and the position, size and outline of everything in view: %s. Only the plain surfaces change, into real materials and real light: %s. The place is empty of people, and tables and shelves stay as bare as they are.", keep, noStop(i.Latest.Description))
+	for _, x := range []struct {
+		name     string
+		from, to vec
+	}{{"floor", vec{}, vec{c.Room.Width, c.Room.Depth, 0}}, {"ceiling", vec{0, 0, c.Room.Height}, vec{c.Room.Width, c.Room.Depth, c.Room.Height}}} {
+		if sees(x.from, x.to) {
+			out = append(out, x.name)
+		}
+	}
+	return append(out, "walls"), nil
+}
+
+func platePrompt(names []string, looks, style, note string) string {
+	s := fmt.Sprintf("Edit : turn this plain 3D render into a real photograph of the same place, taken from the same spot. Keep the exact camera angle, perspective, crop and room shape, and the position, size, outline and number of everything in the picture: %s. Change only the plain surfaces, into real materials in real light: %s. The place is empty of people. Everything that is bare in the render stays bare.", strings.Join(names, ", "), noStop(looks))
 	if note != "" {
 		s += " " + sentence(note)
 	}
@@ -97,6 +187,42 @@ func platePrompt(i domain.LibraryItem, code domain.SetCode, style, note string) 
 		s += " " + sentence(style)
 	}
 	return s
+}
+
+// materials asks a text model what the things in view are made of. The description of the whole place would add
+// what the camera doesn't see.
+func (p *Pipeline) materials(ctx context.Context, i domain.LibraryItem, names []string) (string, error) {
+	var l loaded
+	err := p.S.Do(ctx, func(t *store.T) (err error) {
+		if l.agent, err = t.AgentFor(i.ProjectID, domain.RoleSetBuilder); err != nil {
+			return
+		}
+		if l.agent.ModelID == nil {
+			return domain.Busy("The Set builder has no model yet. Choose one under Agents and models.")
+		}
+		l.model, err = t.Model(*l.agent.ModelID)
+		return
+	})
+	if err != nil {
+		return "", err
+	}
+	s := typ("string")
+	got, err := chat[struct {
+		Things []struct {
+			Name  string `json:"name"`
+			Looks string `json:"looks"`
+		} `json:"things"`
+		Light string `json:"light"`
+	}](ctx, l, adapter.ChatRequest{User: fmt.Sprintf("A place in a film: %s\n\nOne picture of it shows only: %s.\nFor each of these, in this order, write its material, colour, wear and, for a window, the shape of its panes and what is outside: up to 15 words, only what can be seen on the thing itself. Never name a thing that isn't in the list. light: the light and the time of day in up to 15 words, without naming its sources.", i.Latest.Description, strings.Join(names, ", ")),
+		Schema: inOrder{{"things", arr(inOrder{{"name", s}, {"looks", s}})}, {"light", s}}})
+	if err != nil {
+		return "", err
+	}
+	out := []string{}
+	for _, x := range got.Things {
+		out = append(out, noStop(x.Name)+" — "+noStop(x.Looks))
+	}
+	return strings.Join(append(out, noStop(got.Light)), "; "), nil
 }
 
 func (p *Pipeline) plate(ctx context.Context, r queue.Run) (res queue.Result, err error) {
@@ -130,11 +256,15 @@ func (p *Pipeline) plate(ctx context.Context, r queue.Run) (res queue.Result, er
 	if err != nil {
 		return
 	}
-	code, err := i.Latest.SetCode()
+	names, err := inView(i.Latest.Set, in.Camera, q.Width, q.Height)
 	if err != nil {
 		return
 	}
-	m := adapter.MediaRequest{Kind: "image", Prompt: platePrompt(i, code, l.project.Style, in.Note), Width: q.Width * 3 / 2, Height: q.Height * 3 / 2, Seed: seed()}
+	looks, err := p.materials(ctx, i, names)
+	if err != nil {
+		return
+	}
+	m := adapter.MediaRequest{Kind: "image", Prompt: platePrompt(names, looks, l.project.Style, in.Note), Width: q.Width * 3 / 2, Height: q.Height * 3 / 2, Seed: seed()}
 	if m.Images, err = p.blobs([]domain.AssetFile{plain}); err != nil {
 		return
 	}
