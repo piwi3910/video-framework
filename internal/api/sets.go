@@ -18,13 +18,14 @@ var setFile = regexp.MustCompile(`^[0-9a-f]{64}\.(png|mp4)$`)
 func (a *server) setRoutes() {
 	handle(a, "POST /api/items/{id}/set/build", http.StatusCreated, func(t *store.T, r *http.Request) (x domain.Job, err error) {
 		var in struct {
-			Note string `json:"note"`
+			Note   string `json:"note"`
+			Plates bool   `json:"plates"` // then make a picture for every camera, and approve the place
 			pipeline.When
 		}
 		if err = body(r, &in); err != nil {
 			return
 		}
-		return a.p.BuildSet(t, r.PathValue("id"), in.Note, in.When)
+		return a.p.BuildSet(t, r.PathValue("id"), in.Note, in.Plates, in.When)
 	})
 	handle(a, "POST /api/items/{id}/set/plates", http.StatusCreated, func(t *store.T, r *http.Request) (x []domain.Job, err error) {
 		var in struct {
@@ -36,6 +37,13 @@ func (a *server) setRoutes() {
 			return
 		}
 		return a.p.Plates(t, r.PathValue("id"), in.Cameras, in.Note, in.When)
+	})
+	handle(a, "POST /api/shots/{id}/views", http.StatusCreated, func(t *store.T, r *http.Request) (x domain.Job, err error) {
+		var in struct{ pipeline.When }
+		if err = body(r, &in); err != nil {
+			return
+		}
+		return a.p.ChooseViews(t, r.PathValue("id"), in.When)
 	})
 	a.mu.HandleFunc("PUT /api/items/{id}/set", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {

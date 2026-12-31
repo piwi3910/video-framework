@@ -208,7 +208,7 @@ func BuildPrompt(p domain.Project, spec domain.ShotSpec, refs []RefItem) (out Pr
 		if cut >= len(per) || per[cut] < 0 || per[cut] >= len(seen) {
 			return ""
 		}
-		return fmt.Sprintf(" The room behind them, the furniture and the camera angle are those of <%s>.", seen[per[cut]])
+		return fmt.Sprintf(" The room and the camera angle of <%s>, exactly.", seen[per[cut]])
 	}
 	var defs, keep []string
 	room := 0 // the first place
@@ -236,6 +236,9 @@ func BuildPrompt(p domain.Project, spec domain.ShotSpec, refs []RefItem) (out Pr
 			what += " in " + strings.Join(num[i], " and ")
 		}
 		line := fmt.Sprintf("<Subject %d> is %s: %s", s, what, desc)
+		if len(plates) > 0 && r.Item.ID == home.Item.ID { // "a small window on the left" put the wrong picture behind a cut
+			line = fmt.Sprintf("<Subject %d> is %s, one room seen from different sides", s, what)
+		}
 		for j, o := range visual {
 			if k, ok := owner[o.Item.ID]; ok && k == i {
 				verb := "wearing"
@@ -349,14 +352,13 @@ func BuildPrompt(p domain.Project, spec domain.ShotSpec, refs []RefItem) (out Pr
 	if style != "" {
 		d.WriteString(sentence(style) + " ")
 	}
-	d.WriteString("[Shot 1] " + sentence(first.Framing) + " " + sentence(first.Action))
+	d.WriteString("[Shot 1]" + where(0) + " " + sentence(first.Framing) + " " + sentence(first.Action))
 	if first.Camera != "" {
 		d.WriteString(" " + sentence(first.Camera))
 	}
 	if layout != "" {
 		d.WriteString(" " + layout)
 	}
-	d.WriteString(where(0))
 	for _, l := range spec.Dialogue {
 		if l.Cut <= 1 {
 			say(l)
@@ -366,11 +368,10 @@ func BuildPrompt(p domain.Project, spec domain.ShotSpec, refs []RefItem) (out Pr
 	for i := 1; i < len(spec.Cuts); i++ {
 		c := spec.Cuts[i]
 		at += spec.Cuts[i-1].Seconds
-		fmt.Fprintf(&d, " %s %s %s", cutMark(i+1, at), sentence(c.Framing), sentence(c.Action))
+		fmt.Fprintf(&d, " %s%s %s %s", cutMark(i+1, at), where(i), sentence(c.Framing), sentence(c.Action))
 		if c.Camera != "" {
 			d.WriteString(" " + sentence(c.Camera))
 		}
-		d.WriteString(where(i))
 		for _, l := range spec.Dialogue {
 			if l.Cut == i+1 {
 				say(l)

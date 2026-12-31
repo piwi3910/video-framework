@@ -404,11 +404,12 @@ func (p *Pipeline) SaveSet(ctx context.Context, itemID string, set json.RawMessa
 }
 
 type setInput struct {
-	Note string `json:"note"`
+	Note   string `json:"note"`
+	Plates bool   `json:"plates"`
 }
 
 // BuildSet queues the set builder for a place.
-func (p *Pipeline) BuildSet(t *store.T, itemID, note string, w When) (domain.Job, error) {
+func (p *Pipeline) BuildSet(t *store.T, itemID, note string, plates bool, w When) (domain.Job, error) {
 	i, err := t.Item(itemID)
 	if err != nil {
 		return domain.Job{}, err
@@ -422,8 +423,17 @@ func (p *Pipeline) BuildSet(t *store.T, itemID, note string, w When) (domain.Job
 	if _, err := setModel(t, i.ProjectID); err != nil {
 		return domain.Job{}, err
 	}
-	return t.Enqueue(store.NewJob{ProjectID: i.ProjectID, ItemID: itemID, Type: "set_build", Agent: domain.RoleSetBuilder, Title: "Build set: " + i.Name, Priority: w.Priority, RunAfter: w.RunAfter, Input: setInput{strings.TrimSpace(note)}})
+	return t.Enqueue(store.NewJob{ProjectID: i.ProjectID, ItemID: itemID, Type: "set_build", Agent: domain.RoleSetBuilder, Title: "Build set: " + i.Name, Priority: w.Priority, RunAfter: w.RunAfter, Input: setInput{strings.TrimSpace(note), plates}})
 }
+
+// setRules are what went wrong with sets before.
+const setRules = `- Tables, shelves and ledges are bare: loose things such as cups and candles are props of the shots.
+- Beams, posts, steps and ledges are boxes. A counter is only for kitchen units.
+- Windows stand where the pictures show them. The main window is in the back wall when people sit or stand in front of it.
+- People need room: at least 0.7 m between a wall and the main table, and a mark on both sides where they talk to each other.
+- The first camera is called "wide". It stands near the front wall, 1.5 high, looks straight at the back wall and shows the main furniture and the places of all people.
+- Then one camera for each place of a person, such as "left person" and "right person": 1.45 high, on the front side, 2 to 3 metres away, lens 35 to 45. It looks past the opposite side at that place, with a part of the main furniture along the lower edge.
+- Then one camera for the door or another corner that matters. 3 to 5 cameras in all, every one inside the room with nothing in front of it.`
 
 const (
 	maxSetPictures = 4
@@ -472,7 +482,7 @@ func (p *Pipeline) buildSet(ctx context.Context, r queue.Run) (res queue.Result,
 	if !json.Valid(schema) {
 		return res, errors.New("the sets service sent no usable schema")
 	}
-	pics := slices.DeleteFunc(slices.Clone(i.Latest.Files), func(f domain.AssetFile) bool { return !strings.HasPrefix(f.Mime, "image/") })
+	pics := slices.DeleteFunc(slices.Clone(i.Latest.Files), func(f domain.AssetFile) bool { return !strings.HasPrefix(f.Mime, "image/") || f.Role == plateRole })
 	slices.SortStableFunc(pics, func(a, b domain.AssetFile) int { return roleRank[a.Role] - roleRank[b.Role] })
 	images, err := p.blobs(pics[:min(len(pics), maxSetPictures)])
 	if err != nil {
@@ -484,7 +494,7 @@ func (p *Pipeline) buildSet(ctx context.Context, r queue.Run) (res queue.Result,
 	if err = json.Compact(&example, sets.Example); err != nil {
 		return
 	}
-	fmt.Fprintf(&q, "This is how a finished set of another kitchen looks. Follow its form, not its contents:\n%s\n\nNow build this place with 8 to 20 objects. Use at most two decimals.\n", example.Bytes())
+	fmt.Fprintf(&q, "This is how a finished set of another kitchen looks. Follow its form, not its contents:\n%s\n\nNow build this place with 4 to 20 objects. Use at most two decimals.\n"+setRules+"\n", example.Bytes())
 	fmt.Fprintf(&q, "Place: %s\n%s\n", i.Name, i.Latest.Description)
 	for _, rule := range i.Latest.Rules {
 		fmt.Fprintf(&q, "- %s\n", rule)
@@ -499,7 +509,18 @@ func (p *Pipeline) buildSet(ctx context.Context, r queue.Run) (res queue.Result,
 	done := func(try int) (queue.Result, error) {
 		set := best
 		return queue.Result{Output: map[string]any{"tries": try, "looks": looks, "stopped": notes, "set": set}, Apply: func(t *store.T) error {
-			_, err := t.SaveSet(i.ID, set)
+			if _, err := t.SaveSet(i.ID, set); err != nil || !in.Plates {
+				return err
+			}
+			code, err := (domain.ItemVersion{Set: set}).SetCode()
+			if err != nil {
+				return err
+			}
+			all := []string{}
+			for _, c := range code.Cameras {
+				all = append(all, c.Name)
+			}
+			_, err = p.plates(t, i.ID, all, "", true, When{Priority: r.Job.Priority})
 			return err
 		}}, nil
 	}

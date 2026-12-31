@@ -49,6 +49,7 @@ func New(s *store.Store, q *queue.Queue) *Pipeline {
 	q.Handlers["export"] = p.export
 	q.Handlers["score"], q.Handlers["music"] = p.score, p.compose
 	q.Handlers["set_build"], q.Handlers["set_render"], q.Handlers["plate"] = p.buildSet, p.renderSet, p.plate
+	q.Handlers["views"] = p.chooseViews
 	q.OnFailed = p.failed
 	return p
 }

@@ -36,6 +36,7 @@ type finishShot struct {
 	Weighed  []string         `json:"weighed"` // refused takes that were looked at once more
 	Origin   *domain.ShotSpec `json:"origin"`  // the shot as the author wrote it
 	Mended   *domain.ShotSpec `json:"mended"`  // and as it was when this began to change it last
+	Viewed   bool             `json:"viewed"`  // its cuts were given their views
 	Matched  bool             `json:"matched"` // it was made again to fit to the others, once
 }
 
@@ -337,6 +338,17 @@ func (p *Pipeline) shotOn(t *store.T, f *finishState, s domain.Shot) (bool, erro
 	ks, err := t.Takes(s.ID)
 	if err != nil {
 		return false, err
+	}
+	if len(ks) == 0 && !st.Viewed {
+		st.Viewed = true
+		refs, err := refsOf(t, s)
+		if err != nil {
+			return false, err
+		}
+		if needsViews(s.Spec, refs) != nil {
+			_, err := p.ChooseViews(t, s.ID, When{Priority: quickFirst})
+			return true, err
+		}
 	}
 	final := f.newestFinal(s, ks)
 	if final != nil {

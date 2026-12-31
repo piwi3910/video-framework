@@ -34,12 +34,18 @@ const (
 )
 
 type plateInput struct {
-	Camera string `json:"camera"`
-	Note   string `json:"note"`
+	Camera  string `json:"camera"`
+	Note    string `json:"note"`
+	Approve bool   `json:"approve"`
 }
 
 // Plates queues a plate for each camera, or for those of the set that have none yet.
 func (p *Pipeline) Plates(t *store.T, itemID string, cameras []string, note string, w When) ([]domain.Job, error) {
+	return p.plates(t, itemID, cameras, note, false, w)
+}
+
+// plates can also approve the place when its last picture is there.
+func (p *Pipeline) plates(t *store.T, itemID string, cameras []string, note string, approve bool, w When) ([]domain.Job, error) {
 	i, err := t.Item(itemID)
 	if err != nil {
 		return nil, err
@@ -72,7 +78,7 @@ func (p *Pipeline) Plates(t *store.T, itemID string, cameras []string, note stri
 		if !slices.ContainsFunc(code.Cameras, func(x struct{ Name string }) bool { return x.Name == c }) {
 			return nil, domain.Bad("The set of %s has no camera called %q.", i.Name, c)
 		}
-		j, err := t.Enqueue(store.NewJob{ProjectID: i.ProjectID, ItemID: itemID, Type: "plate", Agent: domain.RoleCasting, Title: fmt.Sprintf("Picture of %s: %s", i.Name, c), Priority: w.Priority, RunAfter: w.RunAfter, DependsOn: after, Input: plateInput{c, strings.TrimSpace(note)}})
+		j, err := t.Enqueue(store.NewJob{ProjectID: i.ProjectID, ItemID: itemID, Type: "plate", Agent: domain.RoleCasting, Title: fmt.Sprintf("Picture of %s: %s", i.Name, c), Priority: w.Priority, RunAfter: w.RunAfter, DependsOn: after, Input: plateInput{c, strings.TrimSpace(note), approve}})
 		if err != nil {
 			return nil, err
 		}
@@ -567,7 +573,11 @@ func (p *Pipeline) plate(ctx context.Context, r queue.Run) (res queue.Result, er
 	}
 	f.Name = in.Camera
 	return queue.Result{Output: map[string]any{"prompt": m.Prompt, "seed": m.Seed, "file": f.Name, "set": plain.Name, "fits": fits}, Apply: func(t *store.T) error {
-		_, err := t.AttachFile(i.ID, plateRole, f)
+		x, err := t.AttachFile(i.ID, plateRole, f)
+		if err != nil || !in.Approve || slices.ContainsFunc(code.Cameras, func(c struct{ Name string }) bool { return plateOf(x.Latest, c.Name) == nil }) {
+			return err
+		}
+		_, err = t.ApproveItem(i.ID)
 		return err
 	}}, nil
 }

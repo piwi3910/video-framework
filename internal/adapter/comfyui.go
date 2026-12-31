@@ -197,9 +197,9 @@ func defaultOf(raw any) (any, bool) {
 	return nil, false
 }
 
-// shrink makes a picture at most area pixels large. Every reference is read twice and then takes part in every step of
+// Shrink makes a picture at most area pixels large. Every reference is read twice and then takes part in every step of
 // the render, at a cost that grows with its pixels: a wand on a plain wall costs as much as a face.
-func shrink(ctx context.Context, b Blob, area float64) (Blob, error) {
+func Shrink(ctx context.Context, b Blob, area float64) (Blob, error) {
 	f := fmt.Sprintf("min(1,sqrt(%.0f/(iw*ih)))", area)
 	c := exec.CommandContext(ctx, "ffmpeg", "-v", "error", "-nostdin", "-i", "pipe:0", "-vf", fmt.Sprintf("scale='max(32,trunc(iw*%s))':'max(32,trunc(ih*%s))':flags=lanczos", f, f), "-frames:v", "1", "-c:v", "png", "-f", "image2pipe", "pipe:1")
 	c.Stdin = bytes.NewReader(b.Data)
@@ -269,7 +269,7 @@ func (c ComfyUI) Media(ctx context.Context, m domain.Model, r MediaRequest, resu
 			for _, b := range l {
 				if part := optFloat(m, "minor_refs", w.Minor); list == "images" && b.Minor && part > 0 && part < 1 {
 					var err error
-					if b, err = shrink(ctx, b, part*float64(r.Width*r.Height)); err != nil {
+					if b, err = Shrink(ctx, b, part*float64(r.Width*r.Height)); err != nil {
 						return Blob{}, err
 					}
 				}

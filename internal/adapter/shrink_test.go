@@ -13,7 +13,7 @@ func TestShrink(t *testing.T) {
 		if err := png.Encode(&b, image.NewRGBA(image.Rect(0, 0, x.w, x.h))); err != nil {
 			t.Fatal(err)
 		}
-		got, err := shrink(t.Context(), Blob{Mime: "image/png", Data: b.Bytes(), Minor: true}, float64(x.area))
+		got, err := Shrink(t.Context(), Blob{Mime: "image/png", Data: b.Bytes(), Minor: true}, float64(x.area))
 		if err != nil {
 			t.Fatal(err)
 		}
