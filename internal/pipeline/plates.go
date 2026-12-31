@@ -260,8 +260,12 @@ func inView(set json.RawMessage, camera string, w, h int) ([]string, error) {
 		}
 	}
 	out := []string{}
-	for _, s := range c.solids() {
-		if count[s.name] >= least && !slices.Contains(out, s.name) {
+	for n, s := range c.solids() {
+		need := least
+		if n < len(c.Openings) { // a small window without a word stays white
+			need = max(4, least/6)
+		}
+		if count[s.name] >= need && !slices.Contains(out, s.name) {
 			out = append(out, s.name)
 		}
 	}
