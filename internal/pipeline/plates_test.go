@@ -113,3 +113,18 @@ func TestViewsUsePlates(t *testing.T) {
 	}
 	t.Log(pr.Text)
 }
+
+func TestRightSide(t *testing.T) {
+	names := []string{"wide", "left person", "right person"}
+	for _, x := range [][3]string{
+		{"left person", "Close-up, Elena is on the right side of the frame", "right person"},
+		{"right person", "Close-up, Elena is on the right side of the frame", "right person"},
+		{"wide", "Wide, Tomas on the left", "wide"},
+		{"left person", "Medium shot, Elena on the left, Tomas on the right", "left person"},
+		{"", "Close-up of hands on the left", ""},
+	} {
+		if got := rightSide(x[0], x[1], names); got != x[2] {
+			t.Errorf("%q with %q became %q", x[0], x[1], got)
+		}
+	}
+}

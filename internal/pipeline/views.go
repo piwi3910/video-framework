@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -117,6 +118,12 @@ func (p *Pipeline) chooseViews(ctx context.Context, r queue.Run) (res queue.Resu
 			spec.Cuts[c.Cut-1].View = c.View
 		}
 	}
+	if len(spec.Cuts) == 0 {
+		spec.View = rightSide(spec.View, spec.Framing, names)
+	}
+	for i, c := range spec.Cuts {
+		spec.Cuts[i].View = rightSide(c.View, c.Framing, names)
+	}
 	return queue.Result{Output: got, Apply: func(t *store.T) error {
 		now, err := t.Shot(s.ID)
 		if err != nil {
@@ -129,4 +136,30 @@ func (p *Pipeline) chooseViews(ctx context.Context, r queue.Run) (res queue.Resu
 		_, err = t.UpdateShot(s.ID, store.ShotPatch{Spec: &spec})
 		return err
 	}}, nil
+}
+
+var frameSide = regexp.MustCompile(`(?i)\b(?:on|at) the (left|right)\b(?: side)?(?: of the (?:frame|picture|bench|table|workbench))?`)
+
+// rightSide corrects a view of one side when the framing puts its person on the other. The model mixed them up in one
+// shot of three, and then two people talk with the same wall behind them.
+func rightSide(view, framing string, names []string) string {
+	sides := map[string]bool{}
+	for _, m := range frameSide.FindAllStringSubmatch(framing, -1) {
+		sides[strings.ToLower(m[1])] = true
+	}
+	if len(sides) != 1 { // nobody, or a cut with both of them
+		return view
+	}
+	want, not := "left", "right"
+	if sides["right"] {
+		want, not = not, want
+	}
+	if !strings.Contains(strings.ToLower(view), not) {
+		return view
+	}
+	other := regexp.MustCompile(`(?i)`+not).ReplaceAllString(view, want)
+	if i := slices.IndexFunc(names, func(n string) bool { return strings.EqualFold(n, other) }); i >= 0 {
+		return names[i]
+	}
+	return view
 }
