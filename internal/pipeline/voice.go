@@ -104,22 +104,9 @@ func (p *Pipeline) speech(ctx context.Context, r queue.Run) (res queue.Result, e
 	}
 	defer os.RemoveAll(dir)
 
-	args, filter, mix := []string{"-v", "error", "-nostdin"}, "", ""
-	at, out := voiceLead, []map[string]any{}
 	n := len(l.take.Spec.Dialogue)
-	cuts, starts := l.take.Spec.Cuts, []float64{0}
-	// next begins cut c: the one before it lasts as long as planned, or as its lines need.
-	next := func(c int) {
-		for len(starts) < c {
-			i := len(starts) - 1
-			from := starts[i] + cuts[i].Seconds
-			if len(out) > 0 {
-				from = max(from, out[len(out)-1]["end_s"].(float64)+cutTail)
-			}
-			starts = append(starts, math.Round(from*exportFPS)/exportFPS)
-			at = max(at, starts[i+1]+cutLead)
-		}
-	}
+	cuts := l.take.Spec.Cuts
+	said := []spoken{}
 	for i, d := range l.take.Spec.Dialogue {
 		q := adapter.MediaRequest{Kind: "speech", Prompt: strings.TrimSpace(d.Line), Language: l.project.Language, Seed: l.take.Seed + int64(i)}
 		sample, says := sampleOf(l.refs, d.SpeakerItemID)
@@ -158,26 +145,26 @@ func (p *Pipeline) speech(ctx context.Context, r queue.Run) (res queue.Result, e
 		if sec < 0.1 {
 			return res, fmt.Errorf("the voice model said nothing for %q", d.Line)
 		}
-		if len(cuts) > 0 {
-			next(max(d.Cut, 1))
-		}
-		args = append(args, "-i", clean)
-		filter += fmt.Sprintf("[%d:a]adelay=%d:all=1[a%d];", i, int(at*1000), i)
-		mix += fmt.Sprintf("[a%d]", i)
-		out = append(out, map[string]any{"line": d.Line, "start_s": round3(at), "end_s": round3(at + sec)})
-		at += sec + voiceGap
+		said = append(said, spoken{d.Line, clean, d.Cut, sec})
 		r.Progress(float64(i+1)/float64(n+1), "")
 	}
-	end, whole := at-voiceGap, l.take.Spec.DurationS
-	if len(cuts) > 0 {
-		end = out[len(out)-1]["end_s"].(float64)
-		next(len(cuts))
-		whole = starts[len(cuts)-1] + cuts[len(cuts)-1].Seconds
+	// Lines that are only just too long are said a little faster. Nobody hears it, and a refused take costs minutes.
+	var g laid
+	for _, tempo := range []float64{1, 1.05, 1.1, 1.15} {
+		if g = lay(said, cuts, l.take.Spec.DurationS, tempo); g.frames <= Frames(15) {
+			break
+		}
 	}
-	frames := Frames(max(whole, end+voiceTail))
-	if most := Frames(15); frames > most {
-		return res, queue.Permanent{Err: fmt.Errorf("the lines need %.1f s, and a shot lasts at most 15 s with room around them. Split the shot", max(whole, end+voiceTail))}
+	if g.frames > Frames(15) {
+		return res, queue.Permanent{Err: fmt.Errorf("the lines need %.1f s, and a shot lasts at most 15 s with room around them. Split the shot", g.need)}
 	}
+	args, filter, mix := []string{"-v", "error", "-nostdin"}, "", ""
+	for i, x := range said {
+		args = append(args, "-i", x.file)
+		filter += fmt.Sprintf("[%d:a]atempo=%g,adelay=%d:all=1[a%d];", i, g.tempo, int(g.at[i]*1000), i)
+		mix += fmt.Sprintf("[a%d]", i)
+	}
+	out, starts, frames := g.lines, g.starts, g.frames
 	track := filepath.Join(dir, "track.wav")
 	args = append(args, "-filter_complex", filter+mix+fmt.Sprintf("amix=inputs=%d:normalize=0:duration=longest,apad,atrim=end_sample=%d[o]", n, samples(frames)),
 		"-map", "[o]", "-ac", "2", "-ar", strconv.Itoa(voiceRate), "-c:a", "pcm_s16le", "-y", track)
@@ -206,6 +193,55 @@ func (p *Pipeline) speech(ctx context.Context, r queue.Run) (res queue.Result, e
 			return t.SaveTake(k)
 		},
 		Discard: func() { p.S.RemoveFile(file) }}, nil
+}
+
+type spoken struct {
+	line, file string
+	cut        int
+	seconds    float64
+}
+
+// laid is when every line is said, and when every cut begins.
+type laid struct {
+	lines  []map[string]any
+	at     []float64
+	starts []float64
+	frames int
+	need   float64
+	tempo  float64
+}
+
+// lay puts recorded lines into the cuts of a shot. A cut lasts as long as planned, or as its lines need.
+func lay(said []spoken, cuts []domain.Cut, whole, tempo float64) (g laid) {
+	g.tempo, g.starts = tempo, []float64{0}
+	at, end := voiceLead, 0.0
+	next := func(c int) {
+		for len(g.starts) < c {
+			i := len(g.starts) - 1
+			from := g.starts[i] + cuts[i].Seconds
+			if len(g.at) > 0 {
+				from = max(from, end+cutTail)
+			}
+			g.starts = append(g.starts, math.Round(from*exportFPS)/exportFPS)
+			at = max(at, g.starts[i+1]+cutLead)
+		}
+	}
+	for _, x := range said {
+		if len(cuts) > 0 {
+			next(max(x.cut, 1))
+		}
+		end = at + x.seconds/tempo
+		g.at = append(g.at, at)
+		g.lines = append(g.lines, map[string]any{"line": x.line, "start_s": round3(at), "end_s": round3(end)})
+		at = end + voiceGap
+	}
+	if len(cuts) > 0 {
+		next(len(cuts))
+		whole = g.starts[len(cuts)-1] + cuts[len(cuts)-1].Seconds
+	}
+	g.need = max(whole, end+voiceTail)
+	g.frames = Frames(g.need)
+	return
 }
 
 func samples(frames int) int { return frames * voiceRate / exportFPS }
